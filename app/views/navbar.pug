@@ -9,5 +9,8 @@ header.site-header
       a(href='/about') About
       a(href='/contact') Contact
     .nav-actions
-      a.nav-sign-in(href='/login') Sign in
-      a.nav-button(href='/register') Create account
+      if loggedIn
+        a.nav-sign-in(href='/logout') Sign out
+      else
+        a.nav-sign-in(href='/login') Sign in
+        a.nav-button(href='/register') Create account

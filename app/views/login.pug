@@ -9,14 +9,18 @@ block content
       p.eyebrow Welcome back
       h1 Sign in to TravelMate
       p.auth-intro Open your travel plans and review shared proposals.
-      .auth-fields(role='form', aria-label='Sign-in interface')
+      if registered
+        .ui-notice(role='status') Your account has been created. Sign in to continue.
+      if error
+        .ui-notice(role='alert')= error
+      form.auth-fields(method='post', action='/authenticate', aria-label='Sign-in form')
         label.form-field
           span Email address
-          input(type='email', autocomplete='email', placeholder='Email address')
+          input(type='email', name='email', autocomplete='email', placeholder='Email address', required)
         label.form-field
           span Password
-          input(type='password', autocomplete='current-password', placeholder='Password')
-        button.button.button-primary(type='button') Sign in
+          input(type='password', name='password', autocomplete='current-password', placeholder='Password', required)
+        button.button.button-primary(type='submit') Sign in
       p.auth-switch
         | New to TravelMate?
         a(href='/register') Create an account
