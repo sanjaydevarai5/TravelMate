@@ -9,25 +9,31 @@ block content
       p.eyebrow Join TravelMate
       h1 Create your account
       p.auth-intro Keep your travel proposals easy to find and review.
-      .auth-fields(role='form', aria-label='Registration interface')
+      if error
+        .ui-notice(role='alert')= error
+      form.auth-fields(method='post', action='/set-password', aria-label='Registration form')
         label.form-field
           span Full name
-          input(type='text', autocomplete='name', placeholder='Your name')
+          input(type='text', name='username', autocomplete='name', placeholder='Your name', maxlength='100', required)
         label.form-field
           span Email address
-          input(type='email', autocomplete='email', placeholder='Email address')
+          input(type='email', name='email', autocomplete='email', placeholder='Email address', maxlength='254', required)
         label.form-field
-          span I am a
-          select
-            option Traveller
-            option Travel agent
+          span Account type
+          select(name='role', required)
+            option(value='') Select account type
+            option(value='traveller') Traveller
+            option(value='agent') Travel agent
+        label.form-field
+          span Phone number (optional)
+          input(type='tel', name='phone', autocomplete='tel', placeholder='Phone number', maxlength='30')
         label.form-field
           span Password
-          input(type='password', autocomplete='new-password', placeholder='Create a password')
+          input(type='password', name='password', autocomplete='new-password', placeholder='Create a password', minlength='8', required)
         label.form-field
           span Confirm password
-          input(type='password', autocomplete='new-password', placeholder='Enter your password again')
-        button.button.button-primary(type='button') Create account
+          input(type='password', name='confirmPassword', autocomplete='new-password', placeholder='Enter your password again', minlength='8', required)
+        button.button.button-primary(type='submit') Create account
       p.auth-switch
         | Already have an account?
         a(href='/login') Sign in
