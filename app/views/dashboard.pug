@@ -12,6 +12,8 @@ block content
           h1 Tour plans
           p Review current proposals, destinations, schedules and estimated costs.
         a.button.button-secondary(href='/') Back to home
+        if loggedIn && userRole === 'agent'
+          a.button.button-primary(href='/plans/new') Create proposal
 
       .status-summary(aria-label='Plan totals by status')
         each total in statusTotals
@@ -112,8 +114,12 @@ block content
                     span.status-pill(class='status-' + plan.status.toLowerCase())= plan.status
                   td
                     a.row-link(href='/trips/' + plan.plan_id, aria-label='Read ' + plan.title) View
+                    if loggedIn && userRole === 'agent'
+                      a.row-link(href='/plans/' + plan.plan_id + '/edit') Edit
       else
         .empty-state
           h2 No plans match those filters
           p Adjust the search or filters to see more tour plans.
+          if loggedIn && userRole === 'agent'
+            a.button.button-primary(href='/plans/new') Create proposal
           a.text-link(href='/dashboard') Clear filters
