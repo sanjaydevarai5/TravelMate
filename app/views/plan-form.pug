@@ -1,0 +1,44 @@
+extends layout
+
+block title
+  | #{isEdit ? 'Edit proposal' : 'Create proposal'} — TravelMate
+
+block content
+  section.auth-page
+    .auth-card.auth-card-wide
+      p.eyebrow Travel agent workspace
+      h1= isEdit ? 'Edit proposal' : 'Create a proposal'
+      p.auth-intro New proposals start as Draft. Editing a shared proposal returns it to Draft.
+      if error
+        .ui-notice(role='alert')= error
+      form.auth-fields(method='post', action=isEdit ? '/plans/' + plan.plan_id + '/edit' : '/plans')
+        label.form-field
+          span Plan title
+          input(type='text', name='title', value=plan.title, maxlength='160', required)
+        label.form-field
+          span Destination
+          input(type='text', name='destination', value=plan.destination, maxlength='160', required)
+        label.form-field
+          span Origin
+          input(type='text', name='origin', value=plan.origin, maxlength='120', required)
+        label.form-field
+          span Traveller
+          select(name='traveller_id', required)
+            option(value='') Select traveller
+            each traveller in travellers
+              option(value=traveller.traveller_id, selected=String(plan.traveller_id) === String(traveller.traveller_id))= traveller.display_name
+        label.form-field
+          span Departure date
+          input(type='date', name='start_date', value=plan.start_date_input, required)
+        label.form-field
+          span Return date
+          input(type='date', name='end_date', value=plan.end_date_input, required)
+        label.form-field
+          span Currency
+          select(name='currency')
+            option(value='GBP', selected=plan.currency === 'GBP') GBP
+            option(value='EUR', selected=plan.currency === 'EUR') EUR
+            option(value='USD', selected=plan.currency === 'USD') USD
+            option(value='INR', selected=plan.currency === 'INR') INR
+        button.button.button-primary(type='submit')= isEdit ? 'Save changes' : 'Create draft'
+      a.text-link(href=isEdit ? '/trips/' + plan.plan_id : '/dashboard') Cancel
