@@ -1,32 +1,45 @@
--- TravelMate read-only development database.
--- Rows below use generated labels and contain no real traveller contact data.
--- Import into the database selected by MYSQL_DATABASE / DB_NAME.
 
 SET NAMES utf8mb4;
 SET time_zone = '+00:00';
 
-CREATE TABLE IF NOT EXISTS test_table (
-  id INT UNSIGNED NOT NULL AUTO_INCREMENT,
-  name VARCHAR(512) NOT NULL,
-  PRIMARY KEY (id)
+CREATE TABLE IF NOT EXISTS Users (
+  user_id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  username VARCHAR(100) NOT NULL,
+  email VARCHAR(254) NOT NULL,
+  password VARCHAR(255) NOT NULL,
+  role ENUM('traveller', 'agent') NOT NULL DEFAULT 'traveller',
+  phone VARCHAR(30) NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (user_id),
+  UNIQUE KEY uq_users_username (username),
+  UNIQUE KEY uq_users_email (email)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
+
 CREATE TABLE IF NOT EXISTS travel_agents (
-  agent_id INT UNSIGNED NOT NULL,
+  agent_id INT UNSIGNED NOT NULL AUTO_INCREMENT,
   display_name VARCHAR(100) NOT NULL,
   speciality VARCHAR(120) NOT NULL,
-  PRIMARY KEY (agent_id)
+  user_id INT UNSIGNED NULL,
+  PRIMARY KEY (agent_id),
+  UNIQUE KEY uq_travel_agents_user (user_id),
+  CONSTRAINT fk_travel_agents_user FOREIGN KEY (user_id)
+    REFERENCES Users (user_id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE IF NOT EXISTS travellers (
-  traveller_id INT UNSIGNED NOT NULL,
+  traveller_id INT UNSIGNED NOT NULL AUTO_INCREMENT,
   display_name VARCHAR(100) NOT NULL,
   party_size TINYINT UNSIGNED NOT NULL DEFAULT 1,
-  PRIMARY KEY (traveller_id)
+  user_id INT UNSIGNED NULL,
+  PRIMARY KEY (traveller_id),
+  UNIQUE KEY uq_travellers_user (user_id),
+  CONSTRAINT fk_travellers_user FOREIGN KEY (user_id)
+    REFERENCES Users (user_id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE IF NOT EXISTS tour_plans (
-  plan_id INT UNSIGNED NOT NULL,
+  plan_id INT UNSIGNED NOT NULL AUTO_INCREMENT,
   reference_code VARCHAR(20) NOT NULL,
   title VARCHAR(160) NOT NULL,
   destination VARCHAR(160) NOT NULL,
@@ -34,6 +47,7 @@ CREATE TABLE IF NOT EXISTS tour_plans (
   start_date DATE NOT NULL,
   end_date DATE NOT NULL,
   status ENUM('Draft', 'Shared', 'Approved') NOT NULL DEFAULT 'Draft',
+  version INT UNSIGNED NOT NULL DEFAULT 1,
   estimated_total DECIMAL(10,2) NOT NULL DEFAULT 0,
   currency CHAR(3) NOT NULL DEFAULT 'GBP',
   traveller_id INT UNSIGNED NOT NULL,
@@ -52,7 +66,7 @@ CREATE TABLE IF NOT EXISTS tour_plans (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE IF NOT EXISTS tour_days (
-  day_id INT UNSIGNED NOT NULL,
+  day_id INT UNSIGNED NOT NULL AUTO_INCREMENT,
   plan_id INT UNSIGNED NOT NULL,
   day_number TINYINT UNSIGNED NOT NULL,
   travel_date DATE NOT NULL,
@@ -65,7 +79,7 @@ CREATE TABLE IF NOT EXISTS tour_days (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE IF NOT EXISTS activities (
-  activity_id INT UNSIGNED NOT NULL,
+  activity_id INT UNSIGNED NOT NULL AUTO_INCREMENT,
   day_id INT UNSIGNED NOT NULL,
   start_time TIME NULL,
   title VARCHAR(160) NOT NULL,
@@ -80,7 +94,7 @@ CREATE TABLE IF NOT EXISTS activities (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE IF NOT EXISTS flight_estimates (
-  flight_id INT UNSIGNED NOT NULL,
+  flight_id INT UNSIGNED NOT NULL AUTO_INCREMENT,
   plan_id INT UNSIGNED NOT NULL,
   outbound_route VARCHAR(160) NOT NULL,
   return_route VARCHAR(160) NOT NULL,
@@ -96,7 +110,7 @@ CREATE TABLE IF NOT EXISTS flight_estimates (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE IF NOT EXISTS trip_costs (
-  cost_id INT UNSIGNED NOT NULL,
+  cost_id INT UNSIGNED NOT NULL AUTO_INCREMENT,
   plan_id INT UNSIGNED NOT NULL,
   category VARCHAR(100) NOT NULL,
   amount DECIMAL(10,2) NOT NULL,
@@ -109,7 +123,7 @@ CREATE TABLE IF NOT EXISTS trip_costs (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE IF NOT EXISTS travel_videos (
-  video_id INT UNSIGNED NOT NULL,
+  video_id INT UNSIGNED NOT NULL AUTO_INCREMENT,
   plan_id INT UNSIGNED NOT NULL,
   title VARCHAR(160) NOT NULL,
   video_url VARCHAR(500) NULL,
@@ -121,7 +135,7 @@ CREATE TABLE IF NOT EXISTS travel_videos (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE IF NOT EXISTS traveller_feedback (
-  feedback_id INT UNSIGNED NOT NULL,
+  feedback_id INT UNSIGNED NOT NULL AUTO_INCREMENT,
   plan_id INT UNSIGNED NOT NULL,
   message VARCHAR(1000) NOT NULL,
   feedback_status ENUM('New', 'Addressed') NOT NULL DEFAULT 'New',
@@ -130,6 +144,31 @@ CREATE TABLE IF NOT EXISTS traveller_feedback (
   KEY idx_traveller_feedback_plan (plan_id),
   CONSTRAINT fk_traveller_feedback_plan FOREIGN KEY (plan_id)
     REFERENCES tour_plans (plan_id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS plan_confirmations (
+  confirmation_id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  plan_id INT UNSIGNED NOT NULL,
+  user_id INT UNSIGNED NOT NULL,
+  plan_version INT UNSIGNED NOT NULL,
+  status ENUM('Pending', 'Approved', 'Rejected') NOT NULL DEFAULT 'Pending',
+  confirmed_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  reviewed_by INT UNSIGNED NULL,
+  reviewed_at DATETIME NULL,
+  PRIMARY KEY (confirmation_id),
+  KEY idx_plan_confirmations_plan (plan_id, plan_version),
+  CONSTRAINT fk_plan_confirmations_plan FOREIGN KEY (plan_id)
+    REFERENCES tour_plans (plan_id) ON DELETE CASCADE,
+  CONSTRAINT fk_plan_confirmations_user FOREIGN KEY (user_id)
+    REFERENCES Users (user_id),
+  CONSTRAINT fk_plan_confirmations_reviewer FOREIGN KEY (reviewed_by)
+    REFERENCES Users (user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS test_table (
+  id INT NOT NULL,
+  name VARCHAR(100) NOT NULL,
+  PRIMARY KEY (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 INSERT IGNORE INTO test_table (id, name) VALUES
