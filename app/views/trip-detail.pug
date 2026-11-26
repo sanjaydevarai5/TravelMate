@@ -7,6 +7,22 @@ block content
   section.detail-page
     .detail-shell
       a.back-link(href='/dashboard') ← Back to dashboard
+      if pageError
+        .dashboard-alert(role='alert')= pageError
+      if canManage
+        .detail-actions
+          a.button.button-secondary(href='/plans/' + plan.plan_id + '/edit') Edit proposal
+          if plan.status === 'Draft'
+            form(method='post', action='/plans/' + plan.plan_id + '/share')
+              button.button.button-primary(type='submit') Share with traveller
+          form(method='post', action='/plans/' + plan.plan_id + '/delete', onsubmit="return confirm('Delete this proposal and its related itinerary data?')")
+            button.button.button-secondary(type='submit') Delete proposal
+          if pendingConfirmation
+            form(method='post', action='/trips/' + plan.plan_id + '/approve')
+              button.button.button-primary(type='submit') Verify confirmation and approve
+      if canRespond
+        form(method='post', action='/trips/' + plan.plan_id + '/confirm')
+          button.button.button-primary(type='submit') Confirm this proposal version
       .detail-heading
         .detail-title-group
           .detail-title-row
@@ -67,8 +83,90 @@ block content
                                 p= activity.activity_notes
                             if Number(activity.estimated_cost) > 0
                               span.activity-estimate= activity.estimated_cost_label
+                            if canManage
+                              details.activity-manage
+                                summary Edit activity
+                                form.management-form(method='post', action='/activities/' + activity.activity_id + '/edit')
+                                  label.form-field
+                                    span Activity
+                                    input(type='text', name='title', value=activity.activity_title, maxlength='160', required)
+                                  label.form-field
+                                    span Location
+                                    input(type='text', name='location', value=activity.location, maxlength='160', required)
+                                  label.form-field
+                                    span Start time
+                                    input(type='time', name='start_time', value=activity.start_time)
+                                  label.form-field
+                                    span Notes
+                                    textarea(name='notes', maxlength='500')= activity.activity_notes
+                                  label.form-field
+                                    span Estimated cost
+                                    input(type='number', name='estimated_cost', min='0', step='0.01', value=activity.estimated_cost, required)
+                                  label.form-field
+                                    span Currency
+                                    input(type='text', name='currency', value=activity.activity_currency, maxlength='3', required)
+                                  button.button.button-secondary(type='submit') Save activity
+                                form(method='post', action='/activities/' + activity.activity_id + '/delete')
+                                  button.button.button-secondary(type='submit') Delete activity
             else
               p.empty-inline No itinerary days have been added.
+            if canManage
+              form.management-form(method='post', action='/trips/' + plan.plan_id + '/days')
+                h3 Add itinerary day
+                label.form-field
+                  span Day number
+                  input(type='number', name='day_number', min='1', max='31', required)
+                label.form-field
+                  span Date
+                  input(type='date', name='travel_date', required)
+                label.form-field
+                  span City
+                  input(type='text', name='city', maxlength='100', required)
+                label.form-field
+                  span Summary
+                  input(type='text', name='summary', maxlength='255', required)
+                button.button.button-primary(type='submit') Add day
+
+              each day in days
+                details.day-manage
+                  summary Edit day #{day.day_number}
+                  form.management-form(method='post', action='/days/' + day.day_id + '/edit')
+                    label.form-field
+                      span Day number
+                      input(type='number', name='day_number', min='1', max='31', value=day.day_number, required)
+                    label.form-field
+                      span Date
+                      input(type='date', name='travel_date', value=day.travel_date_input, required)
+                    label.form-field
+                      span City
+                      input(type='text', name='city', value=day.city, maxlength='100', required)
+                    label.form-field
+                      span Summary
+                      input(type='text', name='summary', value=day.summary, maxlength='255', required)
+                    button.button.button-secondary(type='submit') Save day
+                  form(method='post', action='/days/' + day.day_id + '/delete')
+                    button.button.button-secondary(type='submit') Delete day
+                  form.management-form(method='post', action='/days/' + day.day_id + '/activities')
+                    h3 Add activity
+                    label.form-field
+                      span Activity
+                      input(type='text', name='title', maxlength='160', required)
+                    label.form-field
+                      span Location
+                      input(type='text', name='location', maxlength='160', required)
+                    label.form-field
+                      span Start time
+                      input(type='time', name='start_time')
+                    label.form-field
+                      span Notes
+                      textarea(name='notes', maxlength='500')
+                    label.form-field
+                      span Estimated cost
+                      input(type='number', name='estimated_cost', min='0', step='0.01', value='0', required)
+                    label.form-field
+                      span Currency
+                      input(type='text', name='currency', value=plan.currency, maxlength='3', required)
+                    button.button.button-primary(type='submit') Add activity
 
           section.detail-panel
             .panel-heading
@@ -83,8 +181,21 @@ block content
                     .feedback-meta
                       span= item.submitted_at_label
                       span.feedback-status= item.feedback_status
+                    if canRespond
+                      form(method='post', action='/feedback/' + item.feedback_id + '/delete')
+                        button.button.button-secondary(type='submit') Delete feedback
+                    if canManage && item.feedback_status !== 'Addressed'
+                      form(method='post', action='/feedback/' + item.feedback_id + '/status')
+                        input(type='hidden', name='feedback_status', value='Addressed')
+                        button.button.button-secondary(type='submit') Mark addressed
             else
               p.empty-inline No traveller feedback is recorded.
+            if canRespond
+              form.management-form(method='post', action='/trips/' + plan.plan_id + '/feedback')
+                label.form-field
+                  span Request an adjustment
+                  textarea(name='message', maxlength='1000', required)
+                button.button.button-primary(type='submit') Send feedback
 
         aside.detail-side-column
           section.detail-panel
@@ -102,6 +213,33 @@ block content
               p.cost-warning= flights.estimate_note
             else
               p.empty-inline No flight estimate is recorded.
+            if canManage
+              form.management-form(method='post', action='/trips/' + plan.plan_id + '/flight')
+                label.form-field
+                  span Outbound route
+                  input(type='text', name='outbound_route', value=flights ? flights.outbound_route : '', maxlength='160', required)
+                label.form-field
+                  span Return route
+                  input(type='text', name='return_route', value=flights ? flights.return_route : '', maxlength='160', required)
+                label.form-field
+                  span Departure date
+                  input(type='date', name='departure_date', value=flights ? flights.departure_date_input : '', required)
+                label.form-field
+                  span Return date
+                  input(type='date', name='return_date', value=flights ? flights.return_date_input : '', required)
+                label.form-field
+                  span Estimated amount
+                  input(type='number', name='estimated_amount', min='0', step='0.01', value=flights ? flights.estimated_amount : '', required)
+                label.form-field
+                  span Currency
+                  input(type='text', name='currency', value=flights ? flights.currency : plan.currency, maxlength='3', required)
+                label.form-field
+                  span Estimate note
+                  input(type='text', name='estimate_note', value=flights ? flights.estimate_note : 'Indicative estimate only; availability is not confirmed.', maxlength='255', required)
+                button.button.button-primary(type='submit') Save flight estimate
+              if flights
+                form(method='post', action='/flights/' + flights.flight_id + '/delete')
+                  button.button.button-secondary(type='submit') Delete flight estimate
 
           section.detail-panel
             p.eyebrow Cost breakdown
@@ -120,6 +258,41 @@ block content
               p.cost-warning Amounts are estimates. Availability and prices are not confirmed.
             else
               p.empty-inline No cost details are recorded.
+            if canManage
+              each cost in costs
+                details.cost-manage
+                  summary Edit #{cost.category}
+                  form.management-form(method='post', action='/costs/' + cost.cost_id + '/edit')
+                    label.form-field
+                      span Category
+                      input(type='text', name='category', value=cost.category, maxlength='100', required)
+                    label.form-field
+                      span Amount
+                      input(type='number', name='amount', min='0', step='0.01', value=cost.amount, required)
+                    label.form-field
+                      span Currency
+                      input(type='text', name='currency', value=cost.currency, maxlength='3', required)
+                    label.form-field
+                      span What is included?
+                      input(type='text', name='inclusion_note', value=cost.inclusion_note, maxlength='255')
+                    button.button.button-secondary(type='submit') Save cost
+                  form(method='post', action='/costs/' + cost.cost_id + '/delete')
+                    button.button.button-secondary(type='submit') Delete cost
+              form.management-form(method='post', action='/trips/' + plan.plan_id + '/costs')
+                h3 Add cost
+                label.form-field
+                  span Category
+                  input(type='text', name='category', maxlength='100', required)
+                label.form-field
+                  span Amount
+                  input(type='number', name='amount', min='0', step='0.01', required)
+                label.form-field
+                  span Currency
+                  input(type='text', name='currency', value=plan.currency, maxlength='3', required)
+                label.form-field
+                  span What is included?
+                  input(type='text', name='inclusion_note', maxlength='255')
+                button.button.button-primary(type='submit') Add cost
 
           section.detail-panel
             p.eyebrow Destination links
@@ -136,5 +309,21 @@ block content
             else
               p.empty-inline No destination video links are recorded.
             p.cost-warning Links only appear after the travel agent checks them.
+            if canManage
+              each video in videos
+                form(method='post', action='/videos/' + video.video_id + '/verify')
+                  input(type='hidden', name='review_status', value=video.review_status === 'Verified' ? 'Pending' : 'Verified')
+                  button.button.button-secondary(type='submit')= video.review_status === 'Verified' ? 'Mark link pending' : 'Verify link'
+                form(method='post', action='/videos/' + video.video_id + '/delete')
+                  button.button.button-secondary(type='submit') Delete link
+              form.management-form(method='post', action='/trips/' + plan.plan_id + '/videos')
+                h3 Add destination video
+                label.form-field
+                  span Video title
+                  input(type='text', name='title', maxlength='160', required)
+                label.form-field
+                  span HTTPS URL
+                  input(type='url', name='video_url', maxlength='500', required)
+                button.button.button-primary(type='submit') Add link
 
       .detail-disclaimer(role='note') This proposal and its confirmation are not a booking. No flight or activity has been reserved or paid for.

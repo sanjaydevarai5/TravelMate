@@ -167,6 +167,15 @@ h2 { margin-bottom: 15px; font-size: clamp(2.35rem, 4vw, 3.55rem); line-height: 
 .back-link { display: inline-block; margin-bottom: 27px; color: var(--forest); text-decoration: none; font-size: .84rem; font-weight: 700; }
 .detail-heading { display: flex; align-items: end; justify-content: space-between; gap: 25px; margin-bottom: 24px; }
 .detail-title-row { display: flex; align-items: center; flex-wrap: wrap; gap: 15px; }
+.detail-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; margin: 0 0 18px; }
+.detail-actions form, .feedback-list form, .video-list + form { margin: 0; }
+.management-form { margin-top: 15px; padding: 16px; display: grid; gap: 12px; border: 1px solid var(--line); border-radius: 6px; background: #fbfcf9; }
+.management-form h3 { margin: 0; font-size: .9rem; }
+.management-form .button { justify-self: start; }
+.activity-manage, .day-manage, .cost-manage { margin-top: 10px; }
+.activity-manage summary, .day-manage summary, .cost-manage summary { color: var(--forest); cursor: pointer; font-size: .76rem; font-weight: 700; }
+.activity-manage form + form, .day-manage form + form, .cost-manage form + form { margin-top: 9px; }
+.feedback-list form, .video-list ~ form { margin-top: 8px; }
 .detail-heading h1 { margin-bottom: 0; }
 .detail-reference { margin: 9px 0 0; color: var(--muted); font-size: .78rem; }
 .detail-total { min-width: 180px; margin: 0; padding: 14px 18px; display: flex; flex-direction: column; gap: 5px; border: 1px solid var(--line); border-radius: 6px; background: white; }
