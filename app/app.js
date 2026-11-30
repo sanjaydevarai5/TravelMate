@@ -1,20 +1,99 @@
 // Import express.js
 const path = require('path');
 const express = require('express');
+const session = require('express-session');
+const { User } = require('./models/user');
+const { TravelAgent } = require('./models/travelAgent');
+const { Traveller } = require('./models/traveller');
+const { TourPlan } = require('./models/tourPlan');
+const { TourDay } = require('./models/tourDay');
+const { Activity } = require('./models/activity');
+const { FlightEstimate } = require('./models/flightEstimate');
+const { TripCost } = require('./models/tripCost');
+const { TravelVideo } = require('./models/travelVideo');
+const { TravellerFeedback } = require('./models/travellerFeedback');
+const { PlanConfirmation } = require('./models/planConfirmation');
+require('dotenv').config();
 
 // Create express app
 var app = express();
+
+// Forward rejected async route handlers to the Express error handler.
+function handleRouteErrors(handler) {
+    return function(req, res, next) {
+        try {
+            Promise.resolve(handler(req, res, next)).catch(next);
+        } catch (error) {
+            next(error);
+        }
+    };
+}
+
+['get', 'post'].forEach(function(method) {
+    const registerRoute = app[method].bind(app);
+    app[method] = function(routePath) {
+        const handlers = Array.from(arguments).slice(1).map(function(handler) {
+            return typeof handler === 'function' ? handleRouteErrors(handler) : handler;
+        });
+        return registerRoute.apply(null, [routePath].concat(handlers));
+    };
+});
+
+// Parse form submissions before handling registration and sign-in requests.
+app.use(express.urlencoded({ extended: false }));
+app.use(express.json());
 
 // Configure Pug views and static files
 app.set('view engine', 'pug');
 app.set('views', path.join(__dirname, 'views'));
 app.use(express.static(path.join(__dirname, '..', 'static')));
 
+// A local fallback keeps development simple; production must supply its own secret.
+const sessionSecret = process.env.SESSION_SECRET || (process.env.NODE_ENV === 'production'
+    ? ''
+    : 'travelmate-local-session-secret-change-before-deployment');
+
+if (!sessionSecret) {
+    throw new Error('SESSION_SECRET must be configured in production.');
+}
+
+app.use(session({
+    name: 'travelmate.sid',
+    secret: sessionSecret,
+    resave: false,
+    saveUninitialized: false,
+    cookie: {
+        httpOnly: true,
+        sameSite: 'lax',
+        secure: process.env.NODE_ENV === 'production',
+        maxAge: 24 * 60 * 60 * 1000
+    }
+}));
+
+// Make the current session available to shared Pug templates such as the navbar.
+app.use(function(req, res, next) {
+    res.locals.uid = req.session.uid || null;
+    res.locals.userRole = req.session.role || null;
+    res.locals.loggedIn = Boolean(req.session.loggedIn);
+    next();
+});
+
 // Get the functions in the db.js file to use
 const db = require('./services/db');
+const travelAgentModel = new TravelAgent();
+const travellerModel = new Traveller();
+const tourPlanModel = new TourPlan();
+const tourDayModel = new TourDay();
+const activityModel = new Activity();
+const flightEstimateModel = new FlightEstimate();
+const tripCostModel = new TripCost();
+const travelVideoModel = new TravelVideo();
+const travellerFeedbackModel = new TravellerFeedback();
+const planConfirmationModel = new PlanConfirmation();
 
-// Helpers used by the read-only dashboard and trip detail routes
+// Shared validation and formatting helpers for dashboard and trip data.
 const planStatuses = ['Draft', 'Shared', 'Approved'];
+const supportedCurrencies = new Set(['GBP', 'EUR', 'USD', 'INR']);
 const sortOptions = {
     recent: 'p.updated_at DESC, p.plan_id DESC',
     start_soon: 'p.start_date ASC, p.plan_id DESC',
@@ -31,6 +110,17 @@ function cleanDate(value) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return '';
     const parsed = new Date(`${date}T00:00:00Z`);
     return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date ? date : '';
+}
+
+function dateInput(value) {
+    if (!value) return '';
+    if (value instanceof Date) {
+        const year = value.getFullYear();
+        const month = String(value.getMonth() + 1).padStart(2, '0');
+        const day = String(value.getDate()).padStart(2, '0');
+        return `${year}-${month}-${day}`;
+    }
+    return String(value).slice(0, 10);
 }
 
 function cleanBudget(value) {
@@ -51,6 +141,10 @@ function displayMoney(amount, currency) {
     }).format(Number(amount || 0));
 }
 
+function cleanCurrency(value) {
+    return cleanText(value, 3).toUpperCase();
+}
+
 function safeHttpsUrl(value) {
     if (!value) return null;
     try {
@@ -59,6 +153,62 @@ function safeHttpsUrl(value) {
     } catch (error) {
         return null;
     }
+}
+
+function requireRole(role) {
+    return function(req, res, next) {
+        if (!req.session.loggedIn) return res.redirect('/login');
+        if (req.session.role !== role) return res.status(403).send('You do not have access to this action.');
+        next();
+    };
+}
+
+// Each account has one linked profile, which is the owner ID used by trip records.
+async function currentProfileId(role, userId) {
+    const table = role === 'agent' ? 'travel_agents' : 'travellers';
+    const key = role === 'agent' ? 'agent_id' : 'traveller_id';
+    const rows = await db.query(`SELECT ${key} FROM ${table} WHERE user_id = ? LIMIT 1`, [userId]);
+    return rows.length ? Number(rows[0][key]) : null;
+}
+
+async function findPlanForAgent(planId, req) {
+    const agentId = await currentProfileId('agent', req.session.uid);
+    if (!agentId) return null;
+    const plan = await tourPlanModel.findById(planId);
+    return plan && Number(plan.agent_id) === agentId ? plan : null;
+}
+
+async function findPlanForTraveller(planId, req) {
+    const travellerId = await currentProfileId('traveller', req.session.uid);
+    if (!travellerId) return null;
+    const plan = await tourPlanModel.findById(planId);
+    return plan && Number(plan.traveller_id) === travellerId
+        && ['Shared', 'Approved'].includes(plan.status) ? plan : null;
+}
+
+async function markPlanEdited(planId) {
+    // A content change invalidates prior confirmations and returns the proposal to Draft.
+    await db.query(`UPDATE tour_plans
+        SET status = 'Draft', version = version + 1, updated_at = CURRENT_TIMESTAMP
+        WHERE plan_id = ?`, [planId]);
+    await db.query(`UPDATE plan_confirmations SET status = 'Rejected'
+        WHERE plan_id = ? AND status = 'Pending'`, [planId]);
+}
+
+function formAmount(value) {
+    if (typeof value !== 'string' || value.trim() === '') return null;
+    const amount = Number(value);
+    return Number.isFinite(amount) && amount >= 0 && amount <= 1000000 ? amount.toFixed(2) : null;
+}
+
+async function refreshPlanTotal(planId) {
+    // Cost rows use the proposal currency, so their amounts can be summed directly.
+    await db.query(`
+        UPDATE tour_plans
+        SET estimated_total = (
+            SELECT COALESCE(SUM(c.amount), 0) FROM trip_costs c WHERE c.plan_id = tour_plans.plan_id
+        ), updated_at = CURRENT_TIMESTAMP
+        WHERE plan_id = ?`, [planId]);
 }
 
 // Create a route for root - /
@@ -74,16 +224,613 @@ app.get('/contact', function(req, res) {
     res.render('contact');
 });
 
-// Login and registration are UI only; no authentication is performed.
+// Render the sign-in form and its registration success message, if present.
 app.get('/login', function(req, res) {
-    res.render('login');
+    res.render('login', {
+        registered: req.query.registered === '1',
+        error: ''
+    });
 });
 
+// Render the registration form with an optional validation error.
 app.get('/register', function(req, res) {
-    res.render('register');
+    res.render('register', { error: '' });
 });
 
-// Read-only dashboard: search and filters are applied to MySQL data.
+// Validate a new account and reject duplicate email addresses or usernames.
+app.post('/set-password', async function(req, res) {
+    const username = typeof req.body.username === 'string' ? req.body.username.trim() : '';
+    const email = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    const role = typeof req.body.role === 'string' ? req.body.role : '';
+    const phone = typeof req.body.phone === 'string' ? req.body.phone.trim() : '';
+    const password = typeof req.body.password === 'string' ? req.body.password : '';
+    const confirmPassword = typeof req.body.confirmPassword === 'string' ? req.body.confirmPassword : '';
+
+    if (!username || !email || !password || !confirmPassword) {
+        return res.status(400).render('register', { error: 'Complete every field to create your account.' });
+    }
+    if (username.length > 100 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return res.status(400).render('register', { error: 'Enter a valid name and email address.' });
+    }
+    if (!['traveller', 'agent'].includes(role)) {
+        return res.status(400).render('register', { error: 'Choose a valid account type.' });
+    }
+    if (phone && !/^[+0-9()\-\s]{7,30}$/.test(phone)) {
+        return res.status(400).render('register', { error: 'Enter a valid phone number or leave it blank.' });
+    }
+    if (password.length < 8) {
+        return res.status(400).render('register', { error: 'Your password must be at least 8 characters long.' });
+    }
+    if (password !== confirmPassword) {
+        return res.status(400).render('register', { error: 'The passwords do not match.' });
+    }
+
+    try {
+        const existingUsers = await db.query(
+            'SELECT user_id FROM Users WHERE email = ? OR username = ? LIMIT 1',
+            [email, username]
+        );
+        if (existingUsers.length) {
+            return res.status(409).render('register', { error: 'An account with that email or name already exists.' });
+        }
+
+        const user = new User(email, username, role, phone || null);
+        await user.addUser(password);
+        if (role === 'agent') {
+            await travelAgentModel.create({
+                user_id: user.id,
+                display_name: username,
+                speciality: 'General travel planning'
+            });
+        } else {
+            await travellerModel.create({
+                user_id: user.id,
+                display_name: username,
+                party_size: 1
+            });
+        }
+        return res.redirect('/login?registered=1');
+    } catch (error) {
+        console.error('Registration failed:', error.message);
+        return res.status(503).render('register', { error: 'Account registration is temporarily unavailable.' });
+    }
+});
+
+// Verify the password, then replace the session ID to prevent session fixation.
+app.post('/authenticate', async function(req, res) {
+    const email = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    const password = typeof req.body.password === 'string' ? req.body.password : '';
+
+    if (!email || !password) {
+        return res.status(400).render('login', {
+            registered: false,
+            error: 'Enter your email address and password.'
+        });
+    }
+
+    try {
+        const user = new User(email);
+        const userId = await user.getIdFromEmail();
+        const authenticated = userId && await user.authenticate(password);
+        if (!authenticated) {
+            return res.status(401).render('login', {
+                registered: false,
+                error: 'The email address or password is incorrect.'
+            });
+        }
+
+        await new Promise(function(resolve, reject) {
+            req.session.regenerate(function(error) {
+                if (error) return reject(error);
+                resolve();
+            });
+        });
+        req.session.uid = userId;
+        req.session.loggedIn = true;
+        req.session.role = user.role;
+
+        await new Promise(function(resolve, reject) {
+            req.session.save(function(error) {
+                if (error) return reject(error);
+                resolve();
+            });
+        });
+        return res.redirect('/dashboard');
+    } catch (error) {
+        console.error('Sign-in failed:', error.message);
+        return res.status(503).render('login', {
+            registered: false,
+            error: 'Sign-in is temporarily unavailable.'
+        });
+    }
+});
+
+// Destroy the active session and remove its cookie from the browser.
+app.get('/logout', function(req, res) {
+    req.session.destroy(function(error) {
+        if (error) {
+            console.error('Sign-out failed:', error.message);
+            return res.status(500).send('Unable to sign out right now.');
+        }
+        res.clearCookie('travelmate.sid');
+        return res.redirect('/login');
+    });
+});
+
+// Create and maintain proposals for the signed-in travel agent.
+app.get('/plans/new', requireRole('agent'), async function(req, res) {
+    try {
+        res.render('plan-form', {
+            plan: { title: '', destination: '', origin: '', start_date_input: '', end_date_input: '', currency: 'GBP', traveller_id: '' },
+            travellers: await travellerModel.findAll({}, 'display_name'),
+            isEdit: false,
+            error: ''
+        });
+    } catch (error) {
+        console.error('Unable to load plan form:', error.message);
+        res.status(503).send('Unable to load the proposal form.');
+    }
+});
+
+app.post('/plans', requireRole('agent'), async function(req, res) {
+    const data = {
+        title: cleanText(req.body.title, 160),
+        destination: cleanText(req.body.destination, 160),
+        origin: cleanText(req.body.origin, 120),
+        start_date: cleanDate(req.body.start_date),
+        end_date: cleanDate(req.body.end_date),
+        traveller_id: cleanId(req.body.traveller_id),
+        currency: cleanCurrency(req.body.currency) || 'GBP'
+    };
+    if (!data.title || !data.destination || !data.origin || !data.start_date || !data.end_date
+        || !data.traveller_id || data.end_date < data.start_date || !supportedCurrencies.has(data.currency)) {
+        return res.status(400).send('Complete the required proposal fields with valid dates and currency.');
+    }
+
+    try {
+        const agentId = await currentProfileId('agent', req.session.uid);
+        if (!agentId) return res.status(403).send('Your agent profile is not available.');
+        const referenceCode = `TM-${Date.now().toString(36).toUpperCase()}`;
+        const planId = await tourPlanModel.create(Object.assign(data, {
+            reference_code: referenceCode,
+            status: 'Draft',
+            version: 1,
+            estimated_total: 0,
+            agent_id: agentId,
+            created_at: new Date(),
+            updated_at: new Date()
+        }));
+        res.redirect(`/trips/${planId}`);
+    } catch (error) {
+        console.error('Proposal creation failed:', error.message);
+        res.status(503).send('Unable to create the proposal.');
+    }
+});
+
+app.get('/plans/:id/edit', requireRole('agent'), async function(req, res) {
+    const planId = cleanId(req.params.id);
+    if (!planId) return res.status(404).render('not-found');
+    try {
+        const plan = await findPlanForAgent(planId, req);
+        if (!plan) return res.status(404).render('not-found');
+        res.render('plan-form', {
+            plan: Object.assign({}, plan, {
+                start_date_input: dateInput(plan.start_date),
+                end_date_input: dateInput(plan.end_date)
+            }),
+            travellers: await travellerModel.findAll({}, 'display_name'),
+            isEdit: true,
+            error: ''
+        });
+    } catch (error) {
+        console.error('Unable to load proposal:', error.message);
+        res.status(503).send('Unable to load the proposal.');
+    }
+});
+
+app.post('/plans/:id/edit', requireRole('agent'), async function(req, res) {
+    const planId = cleanId(req.params.id);
+    const plan = planId && await findPlanForAgent(planId, req);
+    if (!plan) return res.status(404).render('not-found');
+    const data = {
+        title: cleanText(req.body.title, 160),
+        destination: cleanText(req.body.destination, 160),
+        origin: cleanText(req.body.origin, 120),
+        start_date: cleanDate(req.body.start_date),
+        end_date: cleanDate(req.body.end_date),
+        traveller_id: cleanId(req.body.traveller_id),
+        currency: cleanCurrency(req.body.currency) || 'GBP'
+    };
+    if (!data.title || !data.destination || !data.origin || !data.start_date || !data.end_date
+        || !data.traveller_id || data.end_date < data.start_date || !supportedCurrencies.has(data.currency)) {
+        return res.status(400).send('Complete the required proposal fields with valid dates and currency.');
+    }
+    try {
+        const existingDays = await tourDayModel.findAll({ plan_id: planId });
+        if (existingDays.some(function(day) {
+            const dayDate = dateInput(day.travel_date);
+            return dayDate < data.start_date || dayDate > data.end_date;
+        })) {
+            return res.status(400).send('Adjust itinerary dates before changing the proposal travel period.');
+        }
+        if (plan.currency !== data.currency && (await tripCostModel.findAll({ plan_id: planId })).length) {
+            return res.status(400).send('Remove or reconcile existing costs before changing the proposal currency.');
+        }
+        await tourPlanModel.update(planId, Object.assign(data, {
+            status: 'Draft',
+            version: Number(plan.version || 1) + 1,
+            updated_at: new Date()
+        }));
+        await db.query(`UPDATE plan_confirmations SET status = 'Rejected'
+            WHERE plan_id = ? AND status = 'Pending'`, [planId]);
+        res.redirect(`/trips/${planId}`);
+    } catch (error) {
+        console.error('Proposal update failed:', error.message);
+        res.status(503).send('Unable to update the proposal.');
+    }
+});
+
+app.post('/plans/:id/delete', requireRole('agent'), async function(req, res) {
+    const planId = cleanId(req.params.id);
+    const plan = planId && await findPlanForAgent(planId, req);
+    if (!plan) return res.status(404).render('not-found');
+    try {
+        await tourPlanModel.delete(planId);
+        res.redirect('/dashboard');
+    } catch (error) {
+        console.error('Proposal deletion failed:', error.message);
+        res.status(503).send('Unable to delete the proposal.');
+    }
+});
+
+app.post('/plans/:id/share', requireRole('agent'), async function(req, res) {
+    const planId = cleanId(req.params.id);
+    const plan = planId && await findPlanForAgent(planId, req);
+    if (!plan) return res.status(404).render('not-found');
+    if (plan.status !== 'Draft') return res.status(409).send('Only a draft proposal can be shared.');
+    try {
+        const days = await tourDayModel.findAll({ plan_id: planId });
+        if (!days.length) return res.redirect(`/trips/${planId}?error=itinerary`);
+        await tourPlanModel.update(planId, { status: 'Shared', updated_at: new Date() });
+        res.redirect(`/trips/${planId}`);
+    } catch (error) {
+        console.error('Proposal sharing failed:', error.message);
+        res.status(503).send('Unable to share the proposal.');
+    }
+});
+
+// Itinerary day create, update and delete actions.
+app.post('/trips/:id/days', requireRole('agent'), async function(req, res) {
+    const planId = cleanId(req.params.id);
+    if (!planId || !(await findPlanForAgent(planId, req))) return res.status(404).render('not-found');
+    const dayNumber = Number(req.body.day_number);
+    const travelDate = cleanDate(req.body.travel_date);
+    const city = cleanText(req.body.city, 100);
+    const summary = cleanText(req.body.summary, 255);
+    const plan = await findPlanForAgent(planId, req);
+    if (!Number.isInteger(dayNumber) || dayNumber < 1 || dayNumber > 31 || !travelDate || !city || !summary
+        || travelDate < dateInput(plan.start_date) || travelDate > dateInput(plan.end_date)) {
+        return res.status(400).send('Enter a valid day number, date, city and summary.');
+    }
+    try {
+        await tourDayModel.create({ plan_id: planId, day_number: dayNumber, travel_date: travelDate, city: city, summary: summary });
+        await markPlanEdited(planId);
+        res.redirect(`/trips/${planId}`);
+    } catch (error) {
+        console.error('Itinerary day creation failed:', error.message);
+        res.status(400).send('Unable to add that itinerary day. Check that its day number is unique.');
+    }
+});
+
+app.post('/days/:id/edit', requireRole('agent'), async function(req, res) {
+    const dayId = cleanId(req.params.id);
+    const day = dayId && await tourDayModel.findById(dayId);
+    if (!day || !(await findPlanForAgent(day.plan_id, req))) return res.status(404).render('not-found');
+    const dayNumber = Number(req.body.day_number);
+    const travelDate = cleanDate(req.body.travel_date);
+    const city = cleanText(req.body.city, 100);
+    const summary = cleanText(req.body.summary, 255);
+    const plan = await findPlanForAgent(day.plan_id, req);
+    if (!Number.isInteger(dayNumber) || dayNumber < 1 || dayNumber > 31 || !travelDate || !city || !summary
+        || travelDate < dateInput(plan.start_date) || travelDate > dateInput(plan.end_date)) return res.status(400).send('Enter valid itinerary details within the proposal dates.');
+    try {
+        await tourDayModel.update(dayId, { day_number: dayNumber, travel_date: travelDate, city: city, summary: summary });
+        await markPlanEdited(day.plan_id);
+        res.redirect(`/trips/${day.plan_id}`);
+    } catch (error) {
+        console.error('Itinerary day update failed:', error.message);
+        res.status(400).send('Unable to update that itinerary day.');
+    }
+});
+
+app.post('/days/:id/delete', requireRole('agent'), async function(req, res) {
+    const dayId = cleanId(req.params.id);
+    const day = dayId && await tourDayModel.findById(dayId);
+    if (!day || !(await findPlanForAgent(day.plan_id, req))) return res.status(404).render('not-found');
+    try {
+        await tourDayModel.delete(dayId);
+        await markPlanEdited(day.plan_id);
+        res.redirect(`/trips/${day.plan_id}`);
+    } catch (error) {
+        console.error('Itinerary day deletion failed:', error.message);
+        res.status(503).send('Unable to delete that itinerary day.');
+    }
+});
+
+// Activity create, update and delete actions for a selected itinerary day.
+app.post('/days/:id/activities', requireRole('agent'), async function(req, res) {
+    const dayId = cleanId(req.params.id);
+    const day = dayId && await tourDayModel.findById(dayId);
+    if (!day || !(await findPlanForAgent(day.plan_id, req))) return res.status(404).render('not-found');
+    const title = cleanText(req.body.title, 160);
+    const location = cleanText(req.body.location, 160);
+    const cost = formAmount(req.body.estimated_cost);
+    const currency = cleanCurrency(req.body.currency) || 'GBP';
+    if (!title || !location || cost === null || !supportedCurrencies.has(currency)) return res.status(400).send('Enter a title, location and valid activity estimate.');
+    try {
+        await activityModel.create({
+            day_id: dayId,
+            start_time: cleanText(req.body.start_time, 8) || null,
+            title: title,
+            location: location,
+            notes: cleanText(req.body.notes, 500),
+            estimated_cost: cost,
+            currency: currency
+        });
+        await markPlanEdited(day.plan_id);
+        res.redirect(`/trips/${day.plan_id}`);
+    } catch (error) {
+        console.error('Activity creation failed:', error.message);
+        res.status(503).send('Unable to add that activity.');
+    }
+});
+
+app.post('/activities/:id/edit', requireRole('agent'), async function(req, res) {
+    const activityId = cleanId(req.params.id);
+    const activity = activityId && await activityModel.findById(activityId);
+    const day = activity && await tourDayModel.findById(activity.day_id);
+    if (!activity || !day || !(await findPlanForAgent(day.plan_id, req))) return res.status(404).render('not-found');
+    const cost = formAmount(req.body.estimated_cost);
+    const title = cleanText(req.body.title, 160);
+    const location = cleanText(req.body.location, 160);
+    const currency = cleanCurrency(req.body.currency) || 'GBP';
+    if (cost === null || !title || !location || !supportedCurrencies.has(currency)) return res.status(400).send('Enter valid activity details.');
+    try {
+        await activityModel.update(activityId, {
+            start_time: cleanText(req.body.start_time, 8) || null,
+            title: title,
+            location: location,
+            notes: cleanText(req.body.notes, 500),
+            estimated_cost: cost,
+            currency: currency
+        });
+        await markPlanEdited(day.plan_id);
+        res.redirect(`/trips/${day.plan_id}`);
+    } catch (error) {
+        console.error('Activity update failed:', error.message);
+        res.status(503).send('Unable to update that activity.');
+    }
+});
+
+app.post('/activities/:id/delete', requireRole('agent'), async function(req, res) {
+    const activityId = cleanId(req.params.id);
+    const activity = activityId && await activityModel.findById(activityId);
+    const day = activity && await tourDayModel.findById(activity.day_id);
+    if (!activity || !day || !(await findPlanForAgent(day.plan_id, req))) return res.status(404).render('not-found');
+    await activityModel.delete(activityId);
+    await markPlanEdited(day.plan_id);
+    res.redirect(`/trips/${day.plan_id}`);
+});
+
+// Flight estimates are upserted because each proposal can have one. Costs and
+// destination video links have separate create, update and delete actions.
+app.post('/trips/:id/flight', requireRole('agent'), async function(req, res) {
+    const planId = cleanId(req.params.id);
+    const plan = planId && await findPlanForAgent(planId, req);
+    if (!plan) return res.status(404).render('not-found');
+    const departure = cleanDate(req.body.departure_date);
+    const returning = cleanDate(req.body.return_date);
+    const amount = formAmount(req.body.estimated_amount);
+    const outbound = cleanText(req.body.outbound_route, 160);
+    const inbound = cleanText(req.body.return_route, 160);
+    const currency = cleanCurrency(req.body.currency) || 'GBP';
+    if (!departure || !returning || returning < departure
+        || departure < dateInput(plan.start_date) || returning > dateInput(plan.end_date)
+        || amount === null || !outbound || !inbound
+        || !supportedCurrencies.has(currency)) {
+        return res.status(400).send('Enter valid flight estimate details.');
+    }
+    try {
+        const existing = await flightEstimateModel.findAll({ plan_id: planId });
+        const data = {
+            outbound_route: outbound,
+            return_route: inbound,
+            departure_date: departure,
+            return_date: returning,
+            estimated_amount: amount,
+            currency: currency,
+            estimate_note: cleanText(req.body.estimate_note, 255) || 'Indicative estimate only; availability is not confirmed.'
+        };
+        if (existing.length) await flightEstimateModel.update(existing[0].flight_id, data);
+        else await flightEstimateModel.create(Object.assign({ plan_id: planId }, data));
+        await markPlanEdited(planId);
+        res.redirect(`/trips/${planId}`);
+    } catch (error) {
+        console.error('Flight estimate save failed:', error.message);
+        res.status(503).send('Unable to save the flight estimate.');
+    }
+});
+
+app.post('/flights/:id/delete', requireRole('agent'), async function(req, res) {
+    const id = cleanId(req.params.id);
+    const flight = id && await flightEstimateModel.findById(id);
+    if (!flight || !(await findPlanForAgent(flight.plan_id, req))) return res.status(404).render('not-found');
+    await flightEstimateModel.delete(id);
+    await markPlanEdited(flight.plan_id);
+    res.redirect(`/trips/${flight.plan_id}`);
+});
+
+app.post('/trips/:id/costs', requireRole('agent'), async function(req, res) {
+    const planId = cleanId(req.params.id);
+    const plan = planId && await findPlanForAgent(planId, req);
+    if (!plan) return res.status(404).render('not-found');
+    const category = cleanText(req.body.category, 100);
+    const amount = formAmount(req.body.amount);
+    const currency = cleanCurrency(req.body.currency) || plan.currency;
+    if (!category || amount === null || !supportedCurrencies.has(currency) || currency !== plan.currency) {
+        return res.status(400).send('Enter a cost category and amount in the proposal currency.');
+    }
+    try {
+        await tripCostModel.create({
+            plan_id: planId,
+            category: category,
+            amount: amount,
+            currency: currency,
+            inclusion_note: cleanText(req.body.inclusion_note, 255)
+        });
+        await refreshPlanTotal(planId);
+        await markPlanEdited(planId);
+        res.redirect(`/trips/${planId}`);
+    } catch (error) {
+        console.error('Cost creation failed:', error.message);
+        res.status(503).send('Unable to add that cost.');
+    }
+});
+
+app.post('/costs/:id/edit', requireRole('agent'), async function(req, res) {
+    const id = cleanId(req.params.id);
+    const cost = id && await tripCostModel.findById(id);
+    if (!cost || !(await findPlanForAgent(cost.plan_id, req))) return res.status(404).render('not-found');
+    const category = cleanText(req.body.category, 100);
+    const amount = formAmount(req.body.amount);
+    const plan = await findPlanForAgent(cost.plan_id, req);
+    const currency = cleanCurrency(req.body.currency) || plan.currency;
+    if (!category || amount === null || !supportedCurrencies.has(currency) || currency !== plan.currency) {
+        return res.status(400).send('Enter a cost category and amount in the proposal currency.');
+    }
+    await tripCostModel.update(id, {
+        category: category,
+        amount: amount,
+        currency: currency,
+        inclusion_note: cleanText(req.body.inclusion_note, 255)
+    });
+    await refreshPlanTotal(cost.plan_id);
+    await markPlanEdited(cost.plan_id);
+    res.redirect(`/trips/${cost.plan_id}`);
+});
+
+app.post('/costs/:id/delete', requireRole('agent'), async function(req, res) {
+    const id = cleanId(req.params.id);
+    const cost = id && await tripCostModel.findById(id);
+    if (!cost || !(await findPlanForAgent(cost.plan_id, req))) return res.status(404).render('not-found');
+    await tripCostModel.delete(id);
+    await refreshPlanTotal(cost.plan_id);
+    await markPlanEdited(cost.plan_id);
+    res.redirect(`/trips/${cost.plan_id}`);
+});
+
+app.post('/trips/:id/videos', requireRole('agent'), async function(req, res) {
+    const planId = cleanId(req.params.id);
+    if (!planId || !(await findPlanForAgent(planId, req))) return res.status(404).render('not-found');
+    const title = cleanText(req.body.title, 160);
+    const videoUrl = safeHttpsUrl(cleanText(req.body.video_url, 500));
+    if (!title || !videoUrl) return res.status(400).send('Enter a title and valid HTTPS video URL.');
+    await travelVideoModel.create({ plan_id: planId, title: title, video_url: videoUrl, review_status: 'Pending' });
+    await markPlanEdited(planId);
+    res.redirect(`/trips/${planId}`);
+});
+
+app.post('/videos/:id/verify', requireRole('agent'), async function(req, res) {
+    const id = cleanId(req.params.id);
+    const video = id && await travelVideoModel.findById(id);
+    if (!video || !(await findPlanForAgent(video.plan_id, req))) return res.status(404).render('not-found');
+    await travelVideoModel.update(id, { review_status: req.body.review_status === 'Verified' ? 'Verified' : 'Pending' });
+    await markPlanEdited(video.plan_id);
+    res.redirect(`/trips/${video.plan_id}`);
+});
+
+app.post('/videos/:id/delete', requireRole('agent'), async function(req, res) {
+    const id = cleanId(req.params.id);
+    const video = id && await travelVideoModel.findById(id);
+    if (!video || !(await findPlanForAgent(video.plan_id, req))) return res.status(404).render('not-found');
+    await travelVideoModel.delete(id);
+    await markPlanEdited(video.plan_id);
+    res.redirect(`/trips/${video.plan_id}`);
+});
+
+// Travellers can respond only to their own shared proposal and its current version.
+app.post('/trips/:id/feedback', requireRole('traveller'), async function(req, res) {
+    const planId = cleanId(req.params.id);
+    const plan = planId && await findPlanForTraveller(planId, req);
+    const message = cleanText(req.body.message, 1000);
+    if (!plan || plan.status !== 'Shared') return res.status(404).render('not-found');
+    if (!message) return res.status(400).send('Enter a message before sending feedback.');
+    await travellerFeedbackModel.create({
+        plan_id: planId,
+        message: message,
+        feedback_status: 'New',
+        submitted_at: new Date()
+    });
+    res.redirect(`/trips/${planId}`);
+});
+
+app.post('/feedback/:id/delete', requireRole('traveller'), async function(req, res) {
+    const id = cleanId(req.params.id);
+    const item = id && await travellerFeedbackModel.findById(id);
+    const plan = item && await findPlanForTraveller(item.plan_id, req);
+    if (!item || !plan) return res.status(404).render('not-found');
+    await travellerFeedbackModel.delete(id);
+    res.redirect(`/trips/${item.plan_id}`);
+});
+
+app.post('/feedback/:id/status', requireRole('agent'), async function(req, res) {
+    const id = cleanId(req.params.id);
+    const item = id && await travellerFeedbackModel.findById(id);
+    if (!item || !(await findPlanForAgent(item.plan_id, req))) return res.status(404).render('not-found');
+    await travellerFeedbackModel.update(id, {
+        feedback_status: req.body.feedback_status === 'Addressed' ? 'Addressed' : 'New'
+    });
+    res.redirect(`/trips/${item.plan_id}`);
+});
+
+app.post('/trips/:id/confirm', requireRole('traveller'), async function(req, res) {
+    const planId = cleanId(req.params.id);
+    const plan = planId && await findPlanForTraveller(planId, req);
+    if (!plan || plan.status !== 'Shared') return res.status(404).render('not-found');
+    const existing = await planConfirmationModel.findAll({ plan_id: planId, user_id: req.session.uid, plan_version: plan.version, status: 'Pending' });
+    if (!existing.length) {
+        await planConfirmationModel.create({
+            plan_id: planId,
+            user_id: req.session.uid,
+            plan_version: plan.version,
+            status: 'Pending',
+            confirmed_at: new Date()
+        });
+    }
+    res.redirect(`/trips/${planId}?confirmed=1`);
+});
+
+// Only the assigned agent can approve a traveller confirmation for the current version.
+app.post('/trips/:id/approve', requireRole('agent'), async function(req, res) {
+    const planId = cleanId(req.params.id);
+    const plan = planId && await findPlanForAgent(planId, req);
+    if (!plan || plan.status !== 'Shared') return res.status(404).render('not-found');
+    const pending = await planConfirmationModel.findAll({
+        plan_id: planId,
+        plan_version: plan.version,
+        status: 'Pending'
+    });
+    if (!pending.length) return res.status(409).send('There is no confirmation for the current proposal version.');
+    await planConfirmationModel.update(pending[0].confirmation_id, {
+        status: 'Approved',
+        reviewed_by: req.session.uid,
+        reviewed_at: new Date()
+    });
+    await tourPlanModel.update(planId, { status: 'Approved', updated_at: new Date() });
+    res.redirect(`/trips/${planId}`);
+});
+
+// Search and filters use MySQL data, scoped to the signed-in owner where applicable.
 app.get('/dashboard', async function(req, res) {
     const filters = {
         search: cleanText(req.query.search, 100),
@@ -97,8 +844,24 @@ app.get('/dashboard', async function(req, res) {
         sort: Object.prototype.hasOwnProperty.call(sortOptions, req.query.sort) ? req.query.sort : 'recent'
     };
 
-    const conditions = [];
-    const values = [];
+    const scopeConditions = [];
+    const scopeValues = [];
+
+    if (req.session.loggedIn && req.session.role === 'agent') {
+        const agentId = await currentProfileId('agent', req.session.uid);
+        scopeConditions.push(agentId ? 'p.agent_id = ?' : '1 = 0');
+        if (agentId) scopeValues.push(agentId);
+    } else if (req.session.loggedIn && req.session.role === 'traveller') {
+        const travellerId = await currentProfileId('traveller', req.session.uid);
+        scopeConditions.push(travellerId ? 'p.traveller_id = ?' : '1 = 0');
+        if (travellerId) scopeValues.push(travellerId);
+        scopeConditions.push("p.status IN ('Shared', 'Approved')");
+    } else {
+        scopeConditions.push("p.status IN ('Shared', 'Approved')");
+    }
+
+    const conditions = scopeConditions.slice();
+    const values = scopeValues.slice();
 
     if (filters.search) {
         const term = `%${filters.search.replace(/[\\%_]/g, '\\$&')}%`;
@@ -164,10 +927,22 @@ app.get('/dashboard', async function(req, res) {
     try {
         const [plans, groupedStatuses, destinations, travellers, agents] = await Promise.all([
             db.query(plansSql, values),
-            db.query('SELECT status, COUNT(*) AS count FROM tour_plans GROUP BY status', []),
-            db.query('SELECT DISTINCT destination FROM tour_plans ORDER BY destination', []),
-            db.query('SELECT traveller_id, display_name FROM travellers ORDER BY display_name', []),
-            db.query('SELECT agent_id, display_name FROM travel_agents ORDER BY display_name', [])
+            db.query(`SELECT p.status, COUNT(*) AS count
+                FROM tour_plans p JOIN travellers t ON t.traveller_id = p.traveller_id
+                JOIN travel_agents a ON a.agent_id = p.agent_id
+                ${scopeConditions.length ? `WHERE ${scopeConditions.join(' AND ')}` : ''}
+                GROUP BY p.status`, scopeValues),
+            db.query(`SELECT DISTINCT p.destination FROM tour_plans p
+                ${scopeConditions.length ? `WHERE ${scopeConditions.join(' AND ')}` : ''}
+                ORDER BY p.destination`, scopeValues),
+            db.query(`SELECT DISTINCT t.traveller_id, t.display_name FROM travellers t
+                JOIN tour_plans p ON p.traveller_id = t.traveller_id
+                ${scopeConditions.length ? `WHERE ${scopeConditions.join(' AND ')}` : ''}
+                ORDER BY t.display_name`, scopeValues),
+            db.query(`SELECT DISTINCT a.agent_id, a.display_name FROM travel_agents a
+                JOIN tour_plans p ON p.agent_id = a.agent_id
+                ${scopeConditions.length ? `WHERE ${scopeConditions.join(' AND ')}` : ''}
+                ORDER BY a.display_name`, scopeValues)
         ]);
 
         const countByStatus = Object.fromEntries(groupedStatuses.map(function(row) {
@@ -210,7 +985,7 @@ app.get('/dashboard', async function(req, res) {
     }
 });
 
-// Read-only proposal detail route
+// Read proposal details and related records after checking the viewer's access.
 app.get('/trips/:id', async function(req, res) {
     if (!/^\d+$/.test(req.params.id)) return res.status(404).render('not-found');
     const planId = Number(req.params.id);
@@ -231,11 +1006,27 @@ app.get('/trips/:id', async function(req, res) {
         if (!plans.length) return res.status(404).render('not-found');
         const plan = plans[0];
 
+        // Guests can only see proposals that an agent has shared or approved.
+        if (!req.session.loggedIn && !['Shared', 'Approved'].includes(plan.status)) {
+            return res.status(404).render('not-found');
+        }
+
+        if (req.session.loggedIn && req.session.role === 'agent') {
+            const agentId = await currentProfileId('agent', req.session.uid);
+            if (!agentId || Number(plan.agent_id) !== agentId) return res.status(404).render('not-found');
+        }
+        if (req.session.loggedIn && req.session.role === 'traveller') {
+            const travellerId = await currentProfileId('traveller', req.session.uid);
+            if (!travellerId || Number(plan.traveller_id) !== travellerId
+                || !['Shared', 'Approved'].includes(plan.status)) return res.status(404).render('not-found');
+        }
+
         const [itineraryRows, flights, costs, videos, feedback] = await Promise.all([
             db.query(`
-                SELECT d.day_number, DATE_FORMAT(d.travel_date, '%a, %d %b %Y') AS travel_date_label,
+                SELECT d.day_id, d.day_number, d.travel_date,
+                    DATE_FORMAT(d.travel_date, '%a, %d %b %Y') AS travel_date_label,
                     d.city, d.summary, ac.activity_id, ac.start_time, ac.title AS activity_title,
-                    ac.location, ac.notes AS activity_notes, ac.estimated_cost, ac.currency
+                    ac.location, ac.notes AS activity_notes, ac.estimated_cost, ac.currency AS activity_currency
                 FROM tour_days d
                 LEFT JOIN activities ac ON ac.day_id = d.day_id
                 WHERE d.plan_id = ?
@@ -245,15 +1036,19 @@ app.get('/trips/:id', async function(req, res) {
                 FROM flight_estimates WHERE plan_id = ? LIMIT 1`, [planId]),
             db.query('SELECT * FROM trip_costs WHERE plan_id = ? ORDER BY cost_id', [planId]),
             db.query('SELECT * FROM travel_videos WHERE plan_id = ? ORDER BY video_id', [planId]),
-            db.query(`SELECT message, feedback_status, DATE_FORMAT(submitted_at, '%d %b %Y, %H:%i') AS submitted_at_label
-                FROM traveller_feedback WHERE plan_id = ? ORDER BY submitted_at DESC`, [planId])
+            req.session.loggedIn
+                ? db.query(`SELECT feedback_id, message, feedback_status, DATE_FORMAT(submitted_at, '%d %b %Y, %H:%i') AS submitted_at_label
+                    FROM traveller_feedback WHERE plan_id = ? ORDER BY submitted_at DESC`, [planId])
+                : Promise.resolve([])
         ]);
 
         const daysByNumber = new Map();
         itineraryRows.forEach(function(row) {
             if (!daysByNumber.has(row.day_number)) {
                 daysByNumber.set(row.day_number, {
+                    day_id: row.day_id,
                     day_number: row.day_number,
+                    travel_date_input: dateInput(row.travel_date),
                     travel_date_label: row.travel_date_label,
                     city: row.city,
                     summary: row.summary,
@@ -262,24 +1057,41 @@ app.get('/trips/:id', async function(req, res) {
             }
             if (row.activity_id) {
                 daysByNumber.get(row.day_number).activities.push(Object.assign({}, row, {
-                    estimated_cost_label: displayMoney(row.estimated_cost, row.currency)
+                    estimated_cost_label: displayMoney(row.estimated_cost, row.activity_currency)
                 }));
             }
         });
+
+        const agentId = req.session.loggedIn && req.session.role === 'agent'
+            ? await currentProfileId('agent', req.session.uid)
+            : null;
+        const travellerId = req.session.loggedIn && req.session.role === 'traveller'
+            ? await currentProfileId('traveller', req.session.uid)
+            : null;
+        const pendingConfirmations = req.session.loggedIn && req.session.role === 'agent'
+            ? await planConfirmationModel.findAll({ plan_id: planId, plan_version: plan.version, status: 'Pending' })
+            : [];
 
         res.render('trip-detail', {
             plan: Object.assign({}, plan, {
                 estimated_total_label: displayMoney(plan.estimated_total, plan.currency)
             }),
             days: Array.from(daysByNumber.values()),
-            flights: flights[0] || null,
+            flights: flights[0] ? Object.assign({}, flights[0], {
+                departure_date_input: dateInput(flights[0].departure_date),
+                return_date_input: dateInput(flights[0].return_date)
+            }) : null,
             costs: costs.map(function(cost) {
                 return Object.assign({}, cost, { amount_label: displayMoney(cost.amount, cost.currency) });
             }),
             videos: videos.map(function(video) {
                 return Object.assign({}, video, { safe_url: safeHttpsUrl(video.video_url) });
             }),
-            feedback: feedback
+            feedback: feedback,
+            canManage: Boolean(agentId && Number(plan.agent_id) === agentId),
+            canRespond: Boolean(travellerId && Number(plan.traveller_id) === travellerId && plan.status === 'Shared'),
+            pendingConfirmation: pendingConfirmations.length > 0,
+            pageError: req.query.error === 'itinerary' ? 'Add at least one itinerary day before sharing.' : ''
         });
     } catch (error) {
         console.error('Trip detail database read failed:', error.message);
@@ -320,6 +1132,13 @@ app.get('/goodbye', function(req, res) {
 app.get('/hello/:name', function(req, res) {
     console.log(req.params);
     res.send('Hello ' + req.params.name);
+});
+
+// Convert database and route failures into a consistent response.
+app.use(function(error, req, res, next) {
+    console.error('Request failed:', error.message);
+    if (res.headersSent) return next(error);
+    res.status(500).send('The request could not be completed. Please try again.');
 });
 
 app.use(function(req, res) {
