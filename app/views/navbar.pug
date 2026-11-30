@@ -5,9 +5,17 @@ header.site-header
       span.brand-mark(aria-hidden='true')
       span TravelMate
     nav.nav-links(aria-label='Main navigation')
-      a(href='/dashboard') Dashboard
-      a(href='/about') About
-      a(href='/contact') Contact
+      if !loggedIn
+        a(href='/') Home
+        a(href='/about') About
+        a(href='/contact') Contact
+      if loggedIn
+        a(href='/dashboard') Dashboard
+        a(href='/profile') Profile
+        if userRole === 'traveller'
+          a(href='/saved-trips') Saved trips
+        else if userRole === 'agent'
+          a(href='/plans/new') Create proposal
     .nav-actions
       if loggedIn
         a.nav-sign-in(href='/logout') Sign out

@@ -25,10 +25,14 @@ http://localhost:3000
 
 ### TravelMate database setup
 
-For a new database, import `sd2-db.sql` into the database named by `MYSQL_DATABASE`.
-For a database created with the Sprint 3 schema, back it up, run `sd2-db-upgrade.sql`
-once, then import `sd2-db.sql` to add any missing seed records. The upgrade keeps
-existing trip rows and adds account links, generated IDs and proposal confirmations.
+Use `sd2-db.sql` as the single schema and seed-data file. Import it into a new database
+for a complete setup. It also adds the activity-specific feedback fields and revision
+history table when run against an existing database using the current TravelMate schema;
+existing rows are kept and sample records are inserted with `INSERT IGNORE`.
+
+The script expects the current TravelMate table structure. For a database that still has
+the original Sprint 3 schema, export its data and create a database with this complete
+schema before importing the records you want to preserve.
 
 Register a TravelMate account to sign in. Choose Traveller to view proposals shared
 with that account, or Travel agent to create and manage proposals.

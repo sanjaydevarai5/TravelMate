@@ -14,19 +14,20 @@ block content
       form.auth-fields(method='post', action='/set-password', aria-label='Registration form')
         label.form-field
           span Full name
-          input(type='text', name='username', autocomplete='name', placeholder='Your name', maxlength='100', required)
+          input(type='text', name='username', value=values.username, autocomplete='name', placeholder='Your name', maxlength='100', required)
         label.form-field
           span Email address
-          input(type='email', name='email', autocomplete='email', placeholder='Email address', maxlength='254', required)
+          input(type='email', name='email', value=values.email, autocomplete='email', placeholder='Email address', maxlength='254', required)
         label.form-field
           span Account type
           select(name='role', required)
-            option(value='') Select account type
-            option(value='traveller') Traveller
-            option(value='agent') Travel agent
+            option(value='', selected=values.role === '') Select account type
+            option(value='traveller', selected=values.role === 'traveller') Traveller
+            option(value='agent', selected=values.role === 'agent') Travel agent
         label.form-field
           span Phone number (optional)
-          input(type='tel', name='phone', autocomplete='tel', placeholder='Phone number', maxlength='30')
+          input(type='tel', name='phone', value=values.phone, autocomplete='tel', placeholder='07700 900123 or +44 7700 900123', maxlength='30')
+          small.phone-help UK mobile, landline or 03 number. It will be saved in +44 format.
         label.form-field
           span Password
           input(type='password', name='password', autocomplete='new-password', placeholder='Create a password', minlength='8', required)

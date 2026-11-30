@@ -1,0 +1,60 @@
+extends layout
+
+block title
+  | Your profile — TravelMate
+
+block content
+  section.dashboard-page
+    .dashboard-shell.profile-shell
+      .page-heading.dashboard-heading
+        div
+          p.eyebrow Account settings
+          h1 Your profile
+          p View and update your TravelMate account details.
+      .profile-grid
+        section.detail-panel.profile-panel(aria-labelledby='profile-details-heading')
+          h2#profile-details-heading Profile details
+          p.profile-role Account type: #{profile.role === 'agent' ? 'Travel agent' : 'Traveller'}
+          if saved
+            .ui-notice(role='status') Your profile has been updated.
+          if error
+            .ui-notice(role='alert')= error
+          form.contact-fields(method='post', action='/profile')
+            label.form-field
+              span Account name
+              input(type='text', name='username', value=profile.username, maxlength='100', autocomplete='name', required)
+            label.form-field
+              span Email address
+              input(type='email', name='email', value=profile.email, maxlength='254', autocomplete='email', required)
+            label.form-field
+              span Display name
+              input(type='text', name='display_name', value=profile.role === 'agent' ? profile.agent_display_name : profile.traveller_display_name, maxlength='100', required)
+            label.form-field
+              span Phone number
+              input(type='tel', name='phone', value=profile.phone || '', maxlength='30', autocomplete='tel', placeholder='07700 900123 or +44 7700 900123')
+              small.phone-help UK mobile, landline or 03 number. It will be saved in +44 format.
+            if profile.role === 'agent'
+              label.form-field
+                span Travel speciality
+                input(type='text', name='speciality', value=profile.speciality || '', maxlength='120', required)
+            else
+              p.profile-role Travel party size: #{profile.party_size || 1}
+            button.button.button-primary(type='submit') Save profile
+        section.detail-panel.profile-panel(aria-labelledby='password-heading')
+          h2#password-heading Change password
+          p.profile-role Choose a new password with at least 8 characters.
+          if passwordChanged
+            .ui-notice(role='status') Your password has been changed.
+          if passwordError
+            .ui-notice(role='alert')= passwordError
+          form.contact-fields(method='post', action='/profile/password')
+            label.form-field
+              span Current password
+              input(type='password', name='currentPassword', autocomplete='current-password', required)
+            label.form-field
+              span New password
+              input(type='password', name='newPassword', autocomplete='new-password', minlength='8', required)
+            label.form-field
+              span Confirm new password
+              input(type='password', name='confirmPassword', autocomplete='new-password', minlength='8', required)
+            button.button.button-primary(type='submit') Change password

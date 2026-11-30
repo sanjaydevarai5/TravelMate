@@ -1,0 +1,68 @@
+extends layout
+
+block title
+  | Saved approved trips — TravelMate
+
+block content
+  section.dashboard-page
+    .dashboard-shell
+      .page-heading.dashboard-heading
+        div
+          p.eyebrow Your confirmed plans
+          h1 Saved approved trips
+          p Approved proposals stay available here for your reference. They are not bookings.
+        a.button.button-secondary(href='/dashboard') Browse shared offers
+
+      form.filter-panel(method='get', action='/saved-trips')
+        .filter-heading
+          div
+            h2 Find an approved trip
+            p Search only the proposals approved for your traveller account.
+          a.clear-filters(href='/saved-trips') Clear filters
+        .filter-grid.saved-filter-grid
+          label.filter-field.filter-search
+            span Search
+            input(type='search', name='search', value=filters.search, placeholder='Plan, reference or destination')
+          label.filter-field
+            span Destination
+            select(name='destination')
+              option(value='', selected=filters.destination === '') All destinations
+              each destination in destinations
+                option(value=destination, selected=filters.destination === destination)= destination
+          .filter-actions
+            button.button.button-primary(type='submit') Apply filters
+
+      if loadError
+        .dashboard-alert(role='alert')= loadError
+      else if trips.length
+        .table-shell
+          table.plan-table.saved-trip-table
+            thead
+              tr
+                th(scope='col') Trip
+                th(scope='col') Destination
+                th(scope='col') Dates
+                th(scope='col') Itinerary
+                th(scope='col') Estimated total
+                th(scope='col')
+            tbody
+              each trip in trips
+                tr
+                  td.plan-cell
+                    strong= trip.title
+                    small= trip.reference_code
+                  td= trip.destination
+                  td.date-cell
+                    span= trip.start_date_label
+                    small to #{trip.end_date_label}
+                  td #{trip.day_count} days
+                  td.money-cell
+                    strong= trip.estimated_total_label
+                    small Estimate only
+                  td
+                    a.row-link(href='/trips/' + trip.plan_id + '?from=saved') View trip
+      else
+        .empty-state
+          h2 No approved trips saved yet
+          p When your travel agent approves one of your proposals, it will be kept here automatically.
+          a.button.button-primary(href='/dashboard') Browse shared offers

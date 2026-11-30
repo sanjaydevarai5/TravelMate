@@ -1,4 +1,7 @@
 
+-- Canonical TravelMate schema, feature updates and sample data in one file.
+-- Import into a fresh database, or re-import against the current app schema;
+-- CREATE IF NOT EXISTS and INSERT IGNORE preserve existing current-schema rows.
 SET NAMES utf8mb4;
 SET time_zone = '+00:00';
 
@@ -137,13 +140,21 @@ CREATE TABLE IF NOT EXISTS travel_videos (
 CREATE TABLE IF NOT EXISTS traveller_feedback (
   feedback_id INT UNSIGNED NOT NULL AUTO_INCREMENT,
   plan_id INT UNSIGNED NOT NULL,
+  day_id INT UNSIGNED NULL,
+  activity_id INT UNSIGNED NULL,
   message VARCHAR(1000) NOT NULL,
   feedback_status ENUM('New', 'Addressed') NOT NULL DEFAULT 'New',
   submitted_at DATETIME NOT NULL,
   PRIMARY KEY (feedback_id),
   KEY idx_traveller_feedback_plan (plan_id),
+  KEY idx_traveller_feedback_day (day_id),
+  KEY idx_traveller_feedback_activity (activity_id),
   CONSTRAINT fk_traveller_feedback_plan FOREIGN KEY (plan_id)
-    REFERENCES tour_plans (plan_id) ON DELETE CASCADE
+    REFERENCES tour_plans (plan_id) ON DELETE CASCADE,
+  CONSTRAINT fk_traveller_feedback_day FOREIGN KEY (day_id)
+    REFERENCES tour_days (day_id) ON DELETE SET NULL,
+  CONSTRAINT fk_traveller_feedback_activity FOREIGN KEY (activity_id)
+    REFERENCES activities (activity_id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE IF NOT EXISTS plan_confirmations (
@@ -164,6 +175,85 @@ CREATE TABLE IF NOT EXISTS plan_confirmations (
   CONSTRAINT fk_plan_confirmations_reviewer FOREIGN KEY (reviewed_by)
     REFERENCES Users (user_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS plan_revisions (
+  revision_id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  plan_id INT UNSIGNED NOT NULL,
+  plan_version INT UNSIGNED NOT NULL,
+  change_summary VARCHAR(500) NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (revision_id),
+  UNIQUE KEY uq_plan_revisions_plan_version (plan_id, plan_version),
+  CONSTRAINT fk_plan_revisions_plan FOREIGN KEY (plan_id)
+    REFERENCES tour_plans (plan_id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- Add feedback context to an already-current database only when the columns,
+-- indexes or foreign keys are missing. Fresh installs already have these.
+SET @tm_sql = IF(
+  (SELECT COUNT(*) FROM information_schema.COLUMNS
+   WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'traveller_feedback' AND COLUMN_NAME = 'day_id') = 0,
+  'ALTER TABLE traveller_feedback ADD COLUMN day_id INT UNSIGNED NULL AFTER plan_id',
+  'SELECT 1'
+);
+PREPARE tm_stmt FROM @tm_sql;
+EXECUTE tm_stmt;
+DEALLOCATE PREPARE tm_stmt;
+
+SET @tm_sql = IF(
+  (SELECT COUNT(*) FROM information_schema.COLUMNS
+   WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'traveller_feedback' AND COLUMN_NAME = 'activity_id') = 0,
+  'ALTER TABLE traveller_feedback ADD COLUMN activity_id INT UNSIGNED NULL AFTER day_id',
+  'SELECT 1'
+);
+PREPARE tm_stmt FROM @tm_sql;
+EXECUTE tm_stmt;
+DEALLOCATE PREPARE tm_stmt;
+
+SET @tm_sql = IF(
+  (SELECT COUNT(*) FROM information_schema.STATISTICS
+   WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'traveller_feedback' AND INDEX_NAME = 'idx_traveller_feedback_day') = 0,
+  'ALTER TABLE traveller_feedback ADD KEY idx_traveller_feedback_day (day_id)',
+  'SELECT 1'
+);
+PREPARE tm_stmt FROM @tm_sql;
+EXECUTE tm_stmt;
+DEALLOCATE PREPARE tm_stmt;
+
+SET @tm_sql = IF(
+  (SELECT COUNT(*) FROM information_schema.STATISTICS
+   WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'traveller_feedback' AND INDEX_NAME = 'idx_traveller_feedback_activity') = 0,
+  'ALTER TABLE traveller_feedback ADD KEY idx_traveller_feedback_activity (activity_id)',
+  'SELECT 1'
+);
+PREPARE tm_stmt FROM @tm_sql;
+EXECUTE tm_stmt;
+DEALLOCATE PREPARE tm_stmt;
+
+SET @tm_sql = IF(
+  (SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS
+   WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = 'traveller_feedback'
+     AND CONSTRAINT_NAME = 'fk_traveller_feedback_day' AND CONSTRAINT_TYPE = 'FOREIGN KEY') = 0,
+  'ALTER TABLE traveller_feedback ADD CONSTRAINT fk_traveller_feedback_day FOREIGN KEY (day_id) REFERENCES tour_days (day_id) ON DELETE SET NULL',
+  'SELECT 1'
+);
+PREPARE tm_stmt FROM @tm_sql;
+EXECUTE tm_stmt;
+DEALLOCATE PREPARE tm_stmt;
+
+SET @tm_sql = IF(
+  (SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS
+   WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = 'traveller_feedback'
+     AND CONSTRAINT_NAME = 'fk_traveller_feedback_activity' AND CONSTRAINT_TYPE = 'FOREIGN KEY') = 0,
+  'ALTER TABLE traveller_feedback ADD CONSTRAINT fk_traveller_feedback_activity FOREIGN KEY (activity_id) REFERENCES activities (activity_id) ON DELETE SET NULL',
+  'SELECT 1'
+);
+PREPARE tm_stmt FROM @tm_sql;
+EXECUTE tm_stmt;
+DEALLOCATE PREPARE tm_stmt;
+
+INSERT IGNORE INTO plan_revisions (plan_id, plan_version, change_summary, created_at)
+SELECT plan_id, version, 'Existing proposal version', updated_at FROM tour_plans;
 
 CREATE TABLE IF NOT EXISTS test_table (
   id INT NOT NULL,
@@ -200,6 +290,9 @@ INSERT IGNORE INTO tour_plans
 (3, 'TM-26003', 'Rajasthan Forts and Markets', 'Jaipur, India', 'London, United Kingdom', '2027-11-02', '2027-11-07', 'Approved', 2400.00, 'GBP', 3, 3, '2026-11-08 11:40:00', '2026-11-20 14:10:00'),
 (4, 'TM-26004', 'Swiss Lakes by Rail', 'Lucerne, Switzerland', 'Birmingham, United Kingdom', '2027-06-14', '2027-06-19', 'Shared', 4200.00, 'GBP', 4, 4, '2026-11-14 08:25:00', '2026-11-22 16:45:00'),
 (5, 'TM-26005', 'Marrakech and the Atlas Foothills', 'Marrakech, Morocco', 'London, United Kingdom', '2027-10-03', '2027-10-08', 'Draft', 3100.00, 'GBP', 5, 5, '2026-11-16 13:05:00', '2026-11-21 10:05:00');
+
+INSERT IGNORE INTO plan_revisions (plan_id, plan_version, change_summary, created_at)
+SELECT plan_id, version, 'Initial proposal version', created_at FROM tour_plans;
 
 -- Six itinerary days for each plan.
 INSERT IGNORE INTO tour_days (day_id, plan_id, day_number, travel_date, city, summary) VALUES

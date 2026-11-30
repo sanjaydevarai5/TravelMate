@@ -8,18 +8,24 @@ block content
     .dashboard-shell
       .page-heading.dashboard-heading
         div
-          p.eyebrow Travel agent workspace
-          h1 Tour plans
-          p Review current proposals, destinations, schedules and estimated costs.
+          if userRole === 'traveller'
+            p.eyebrow Travel ideas for you
+            h1 Shared trip offers
+            p Browse itineraries shared by TravelMate agents, with destinations and estimated costs.
+          else
+            p.eyebrow Travel agent workspace
+            h1 Tour plans
+            p Review current proposals, destinations, schedules and estimated costs.
         a.button.button-secondary(href='/') Back to home
         if loggedIn && userRole === 'agent'
           a.button.button-primary(href='/plans/new') Create proposal
 
       .status-summary(aria-label='Plan totals by status')
         each total in statusTotals
-          article.status-total
-            span.status-total-label= total.name
-            strong= total.count
+          if userRole !== 'traveller' || total.name !== 'Draft'
+            article.status-total
+              span.status-total-label= total.name
+              strong= total.count
 
       form.filter-panel(method='get', action='/dashboard')
         .filter-heading
@@ -35,7 +41,8 @@ block content
             span Status
             select(name='status')
               option(value='', selected=filters.status === '') All statuses
-              option(value='Draft', selected=filters.status === 'Draft') Draft
+              if userRole !== 'traveller'
+                option(value='Draft', selected=filters.status === 'Draft') Draft
               option(value='Shared', selected=filters.status === 'Shared') Shared
               option(value='Approved', selected=filters.status === 'Approved') Approved
           label.filter-field
@@ -44,12 +51,13 @@ block content
               option(value='', selected=filters.destination === '') All destinations
               each destination in destinations
                 option(value=destination, selected=filters.destination === destination)= destination
-          label.filter-field
-            span Traveller
-            select(name='traveller')
-              option(value='', selected=filters.travellerId === '') All travellers
-              each traveller in travellers
-                option(value=traveller.traveller_id, selected=filters.travellerId == traveller.traveller_id)= traveller.display_name
+          if userRole !== 'traveller'
+            label.filter-field
+              span Traveller
+              select(name='traveller')
+                option(value='', selected=filters.travellerId === '') All travellers
+                each traveller in travellers
+                  option(value=traveller.traveller_id, selected=filters.travellerId == traveller.traveller_id)= traveller.display_name
           label.filter-field
             span Travel agent
             select(name='agent')
@@ -93,6 +101,8 @@ block content
                 th(scope='col') Itinerary
                 th(scope='col') Estimated total
                 th(scope='col') Status
+                if userRole === 'agent'
+                  th(scope='col') Feedback
                 th(scope='col')
             tbody
               each plan in plans
@@ -101,7 +111,7 @@ block content
                     strong= plan.title
                     small= plan.reference_code
                   td= plan.destination
-                  td= plan.traveller_name
+                  td= userRole === 'traveller' ? 'Available offer' : plan.traveller_name
                   td= plan.agent_name
                   td.date-cell
                     span= plan.start_date_label
@@ -112,14 +122,26 @@ block content
                     small Estimate only
                   td
                     span.status-pill(class='status-' + plan.status.toLowerCase())= plan.status
+                  if userRole === 'agent'
+                    td
+                      if plan.new_feedback_count > 0
+                        a.feedback-alert(href='/trips/' + plan.plan_id)= plan.new_feedback_count + ' new'
+                      else
+                        span.muted-cell None
                   td
                     a.row-link(href='/trips/' + plan.plan_id, aria-label='Read ' + plan.title) View
                     if loggedIn && userRole === 'agent'
                       a.row-link(href='/plans/' + plan.plan_id + '/edit') Edit
       else
         .empty-state
-          h2 No plans match those filters
-          p Adjust the search or filters to see more tour plans.
-          if loggedIn && userRole === 'agent'
+          if filters.search || filters.status || filters.destination || filters.travellerId || filters.agentId || filters.startAfter || filters.startBefore || filters.budgetMax
+            h2 No plans match those filters
+            p Adjust the search or filters to see more tour plans.
+          else if userRole === 'agent'
+            h2 No proposals are linked to this agent profile yet
+            p Plans appear here when their travel agent profile is linked to your account.
             a.button.button-primary(href='/plans/new') Create proposal
+          else
+            h2 No shared offers are available yet
+            p When an agent shares a proposal, it will appear here for travellers to explore.
           a.text-link(href='/dashboard') Clear filters

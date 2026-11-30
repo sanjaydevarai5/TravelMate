@@ -1,0 +1,28 @@
+extends layout
+
+block title
+  | Request changes — TravelMate
+
+block content
+  section.auth-page
+    .auth-card.auth-card-wide
+      p.eyebrow= plan.status === 'Approved' ? 'Request a revision' : 'Help refine your proposal'
+      h1= plan.status === 'Approved' ? 'Request a revision' : 'Request changes'
+      p.auth-intro Your message is saved only when you send it. You can cancel and return to the proposal without changing anything.
+      if error
+        .ui-notice(role='alert')= error
+      form.auth-fields(method='post', action='/trips/' + plan.plan_id + '/feedback')
+        label.form-field
+          span What is this feedback about?
+          select(name='context')
+            option(value='', selected=selectedContext === '') General feedback
+            each day in days
+              option(value='day:' + day.day_id, selected=selectedContext === 'day:' + day.day_id) Day #{day.day_number}: #{day.city}
+              each activity in day.activities
+                option(value='activity:' + activity.activity_id, selected=selectedContext === 'activity:' + activity.activity_id) Day #{day.day_number}: #{activity.title}
+        label.form-field
+          span Your message
+          textarea(name='message', maxlength='1000', rows='6', required, autofocus)
+        button.button.button-primary(type='submit')= plan.status === 'Approved' ? 'Send revision request' : 'Send change request'
+      p.auth-switch
+        a(href='/trips/' + plan.plan_id) Cancel and return to proposal

@@ -6,21 +6,37 @@ block title
 block content
   section.detail-page
     .detail-shell
-      a.back-link(href='/dashboard') ← Back to dashboard
+      a.back-link(href=backHref) ← Back to list
       if pageError
         .dashboard-alert(role='alert')= pageError
+      if confirmationReceived
+        .ui-notice(role='status') Your confirmation for version #{plan.version} has been recorded. The proposal remains Shared until your travel agent reviews it.
+      else if hasPendingTravellerConfirmation
+        .ui-notice(role='status') Your confirmation for version #{plan.version} is waiting for the travel agent to review.
+      if feedbackSent
+        .ui-notice(role='status') Your feedback has been sent to the travel agent.
+      if shareReadiness
+        section.detail-panel.share-readiness(aria-labelledby='share-readiness-heading')
+          h2#share-readiness-heading Ready to share?
+          ul.readiness-list
+            each check in shareReadiness.checks
+              li(class=check.ready ? 'readiness-ready' : 'readiness-needed')
+                span(aria-hidden='true')= check.ready ? '✓' : '○'
+                span= check.label
+          p.profile-role Destination videos are optional. Verify any links before sharing them.
       if canManage
         .detail-actions
           a.button.button-secondary(href='/plans/' + plan.plan_id + '/edit') Edit proposal
           if plan.status === 'Draft'
             form(method='post', action='/plans/' + plan.plan_id + '/share')
-              button.button.button-primary(type='submit') Share with traveller
-          form(method='post', action='/plans/' + plan.plan_id + '/delete', onsubmit="return confirm('Delete this proposal and its related itinerary data?')")
-            button.button.button-secondary(type='submit') Delete proposal
+              button.button.button-primary(type='submit', disabled=!shareReadiness || !shareReadiness.ready) Share with traveller
+          if plan.status === 'Draft'
+            form(method='post', action='/plans/' + plan.plan_id + '/delete', onsubmit="return confirm('Delete this draft proposal and its related itinerary data?')")
+              button.button.button-secondary(type='submit') Delete draft
           if pendingConfirmation
             form(method='post', action='/trips/' + plan.plan_id + '/approve')
               button.button.button-primary(type='submit') Verify confirmation and approve
-      if canRespond
+      if canConfirm
         form(method='post', action='/trips/' + plan.plan_id + '/confirm')
           button.button.button-primary(type='submit') Confirm this proposal version
       .detail-heading
@@ -45,7 +61,10 @@ block content
           strong #{plan.start_date_label} – #{plan.end_date_label}
         .overview-item
           span Travellers
-          strong #{plan.party_size} traveller#{plan.party_size === 1 ? '' : 's'}
+          if plan.party_size
+            strong #{plan.party_size} traveller#{plan.party_size === 1 ? '' : 's'}
+          else
+            strong Group size not specified
         .overview-item
           span Prepared by
           strong= plan.agent_name
@@ -70,6 +89,8 @@ block content
                       span= day.travel_date_label
                       strong= day.city
                     p.day-summary= day.summary
+                    if canRespond
+                      a.row-link(href='/trips/' + plan.plan_id + '/feedback/new?day=' + day.day_id) Request change for this day
                     if day.activities.length
                       ul.activity-list
                         each activity in day.activities
@@ -81,6 +102,8 @@ block content
                               span= activity.location
                               if activity.activity_notes
                                 p= activity.activity_notes
+                              if canRespond
+                                a.row-link(href='/trips/' + plan.plan_id + '/feedback/new?activity=' + activity.activity_id) Request change for this activity
                             if Number(activity.estimated_cost) > 0
                               span.activity-estimate= activity.estimated_cost_label
                             if canManage
@@ -177,6 +200,12 @@ block content
               ul.feedback-list
                 each item in feedback
                   li
+                    if item.activity_title
+                      p.feedback-context Activity: #{item.activity_title}
+                    else if item.day_id
+                      p.feedback-context Day #{item.day_number}: #{item.day_city}
+                    else
+                      p.feedback-context General feedback
                     p= item.message
                     .feedback-meta
                       span= item.submitted_at_label
@@ -191,11 +220,7 @@ block content
             else
               p.empty-inline No traveller feedback is recorded.
             if canRespond
-              form.management-form(method='post', action='/trips/' + plan.plan_id + '/feedback')
-                label.form-field
-                  span Request an adjustment
-                  textarea(name='message', maxlength='1000', required)
-                button.button.button-primary(type='submit') Send feedback
+              a.button.button-primary(href='/trips/' + plan.plan_id + '/feedback/new')= plan.status === 'Approved' ? 'Request a revision' : 'Request changes'
 
         aside.detail-side-column
           section.detail-panel
@@ -325,5 +350,15 @@ block content
                   span HTTPS URL
                   input(type='url', name='video_url', maxlength='500', required)
                 button.button.button-primary(type='submit') Add link
+
+      if revisions.length
+        section.detail-panel.revision-history(aria-labelledby='revision-history-heading')
+          h2#revision-history-heading Revision history
+          ol.revision-list
+            each revision in revisions
+              li
+                div
+                  strong Version #{revision.plan_version}: #{revision.change_summary}
+                  time= revision.created_at_label
 
       .detail-disclaimer(role='note') This proposal and its confirmation are not a booking. No flight or activity has been reserved or paid for.

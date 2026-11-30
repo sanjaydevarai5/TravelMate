@@ -1,0 +1,27 @@
+extends layout
+
+block title
+  | Confirmation received — TravelMate
+
+block content
+  section.auth-page
+    .auth-card.confirmation-card
+      p.eyebrow Proposal confirmation
+      if approved
+        h1 Your travel agent approved the proposal
+        p.auth-intro The approved proposal is saved to your trips. This is still not a booking or a payment.
+      else
+        h1 Confirmation received
+        p.auth-intro Your confirmation for version #{confirmation.plan_version} has been recorded. The proposal remains Shared until your travel agent reviews it.
+      .confirmation-summary
+        span Plan
+        strong= plan.title
+        span Reference
+        strong= plan.reference_code
+        span Current status
+        strong= plan.status
+      .confirmation-actions
+        a.button.button-primary(href='/trips/' + plan.plan_id) Return to proposal
+        if approved
+          a.button.button-secondary(href='/saved-trips') View saved trips
+      p.detail-disclaimer(role='note') This confirmation does not reserve or pay for any flight, accommodation or activity.
