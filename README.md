@@ -23,6 +23,16 @@ http://localhost:8081/
 
 http://localhost:3000
 
+### TravelMate database setup
+
+For a new database, import `sd2-db.sql` into the database named by `MYSQL_DATABASE`.
+For a database created with the Sprint 3 schema, back it up, run `sd2-db-upgrade.sql`
+once, then import `sd2-db.sql` to add any missing seed records. The upgrade keeps
+existing trip rows and adds account links, generated IDs and proposal confirmations.
+
+Register a TravelMate account to sign in. Choose Traveller to view proposals shared
+with that account, or Travel agent to create and manage proposals.
+
 For reference, see the video at: https://roehampton.cloud.panopto.eu/Panopto/Pages/Viewer.aspx?id=6f290a6b-ba94-4729-9632-adcf00ac336e
 
 NB if you are running this on your own computer rather than the azure labs that has been set up for you, you will need to install the following:
