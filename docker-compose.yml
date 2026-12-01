@@ -5,7 +5,7 @@ services:
       context: ./
     volumes:
       - .:/src
-    command: supervisor -e '.' index.js
+    command: npm start
     ports:
       - "3000:3000"
     depends_on:

@@ -4,7 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "start": "supervisor index.js",
+    "start": "supervisor -w index.js,app -e js,json,pug index.js",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
   "author": "",

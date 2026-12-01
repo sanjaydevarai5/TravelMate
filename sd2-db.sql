@@ -1,7 +1,7 @@
-
 -- Canonical TravelMate schema, feature updates and sample data in one file.
--- Import into a fresh database, or re-import against the current app schema;
--- CREATE IF NOT EXISTS and INSERT IGNORE preserve existing current-schema rows.
+-- Import once to create the schema. Register one agent and one traveller, then
+-- import again to load the sample data for those accounts. Re-imports do not
+-- create new accounts or duplicate sample proposals and their details.
 SET NAMES utf8mb4;
 SET time_zone = '+00:00';
 
@@ -363,9 +363,6 @@ PREPARE tm_stmt FROM @tm_sql;
 EXECUTE tm_stmt;
 DEALLOCATE PREPARE tm_stmt;
 
-INSERT IGNORE INTO plan_revisions (plan_id, plan_version, change_summary, created_at)
-SELECT plan_id, version, 'Existing proposal version', updated_at FROM tour_plans;
-
 CREATE TABLE IF NOT EXISTS test_table (
   id INT NOT NULL,
   name VARCHAR(100) NOT NULL,
@@ -379,145 +376,335 @@ INSERT IGNORE INTO test_table (id, name) VALUES
 (4, 'TravelMate record 4'),
 (5, 'TravelMate record 5');
 
--- Five agent records and five traveller records. These display labels are generated.
-INSERT IGNORE INTO travel_agents (agent_id, display_name, speciality) VALUES
-(1, 'Travel Advisor 1', 'Japan and East Asia'),
-(2, 'Travel Advisor 2', 'Portugal and coastal Europe'),
-(3, 'Travel Advisor 3', 'India and cultural journeys'),
-(4, 'Travel Advisor 4', 'Swiss rail and alpine travel'),
-(5, 'Travel Advisor 5', 'Morocco and North Africa');
+-- Resolve the two registered accounts by role. Skip the account-owned seed
+-- when the database does not have exactly one account of each role.
+DROP TEMPORARY TABLE IF EXISTS tm_sample_proposals;
+CREATE TEMPORARY TABLE tm_sample_proposals (
+  legacy_id INT UNSIGNED PRIMARY KEY,
+  reference_code VARCHAR(20) NOT NULL UNIQUE,
+  title VARCHAR(160) NOT NULL,
+  destination VARCHAR(160) NOT NULL,
+  origin VARCHAR(120) NOT NULL,
+  start_date DATE NOT NULL,
+  end_date DATE NOT NULL,
+  status ENUM('Draft', 'Shared', 'Approved') NOT NULL,
+  estimated_total DECIMAL(10,2) NOT NULL,
+  currency CHAR(3) NOT NULL,
+  created_at DATETIME NOT NULL,
+  updated_at DATETIME NOT NULL,
+  legacy_speciality VARCHAR(120) NOT NULL,
+  legacy_party_size TINYINT UNSIGNED NOT NULL,
+  existing_plan_id INT UNSIGNED NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
-INSERT IGNORE INTO travellers (traveller_id, display_name, party_size) VALUES
-(1, 'Traveller 101', 2),
-(2, 'Traveller 102', 2),
-(3, 'Traveller 103', 1),
-(4, 'Traveller 104', 2),
-(5, 'Traveller 105', 3);
+INSERT INTO tm_sample_proposals
+(legacy_id, reference_code, title, destination, origin, start_date, end_date, status,
+ estimated_total, currency, created_at, updated_at, legacy_speciality, legacy_party_size) VALUES
+(1, 'TM-26001', 'Japan: Tokyo and Kyoto', 'Tokyo, Kyoto, Japan', 'London, United Kingdom', '2027-04-12', '2027-04-17', 'Shared', 3300.00, 'GBP', '2026-11-18 10:00:00', '2026-11-22 15:30:00', 'Japan and East Asia', 2),
+(2, 'TM-26002', 'Lisbon and the Atlantic Coast', 'Lisbon, Portugal', 'Manchester, United Kingdom', '2027-05-08', '2027-05-13', 'Draft', 2850.00, 'GBP', '2026-11-19 09:15:00', '2026-11-21 12:20:00', 'Portugal and coastal Europe', 2),
+(3, 'TM-26003', 'Rajasthan Forts and Markets', 'Jaipur, India', 'London, United Kingdom', '2027-11-02', '2027-11-07', 'Approved', 2400.00, 'GBP', '2026-11-08 11:40:00', '2026-11-20 14:10:00', 'India and cultural journeys', 1),
+(4, 'TM-26004', 'Swiss Lakes by Rail', 'Lucerne, Switzerland', 'Birmingham, United Kingdom', '2027-06-14', '2027-06-19', 'Shared', 4200.00, 'GBP', '2026-11-14 08:25:00', '2026-11-22 16:45:00', 'Swiss rail and alpine travel', 2),
+(5, 'TM-26005', 'Marrakech and the Atlas Foothills', 'Marrakech, Morocco', 'London, United Kingdom', '2027-10-03', '2027-10-08', 'Draft', 3100.00, 'GBP', '2026-11-16 13:05:00', '2026-11-21 10:05:00', 'Morocco and North Africa', 3);
 
-INSERT IGNORE INTO tour_plans
-(plan_id, reference_code, title, destination, origin, start_date, end_date, status, estimated_total, currency, traveller_id, agent_id, created_at, updated_at) VALUES
-(1, 'TM-26001', 'Japan: Tokyo and Kyoto', 'Tokyo, Kyoto, Japan', 'London, United Kingdom', '2027-04-12', '2027-04-17', 'Shared', 3300.00, 'GBP', 1, 1, '2026-11-18 10:00:00', '2026-11-22 15:30:00'),
-(2, 'TM-26002', 'Lisbon and the Atlantic Coast', 'Lisbon, Portugal', 'Manchester, United Kingdom', '2027-05-08', '2027-05-13', 'Draft', 2850.00, 'GBP', 2, 2, '2026-11-19 09:15:00', '2026-11-21 12:20:00'),
-(3, 'TM-26003', 'Rajasthan Forts and Markets', 'Jaipur, India', 'London, United Kingdom', '2027-11-02', '2027-11-07', 'Approved', 2400.00, 'GBP', 3, 3, '2026-11-08 11:40:00', '2026-11-20 14:10:00'),
-(4, 'TM-26004', 'Swiss Lakes by Rail', 'Lucerne, Switzerland', 'Birmingham, United Kingdom', '2027-06-14', '2027-06-19', 'Shared', 4200.00, 'GBP', 4, 4, '2026-11-14 08:25:00', '2026-11-22 16:45:00'),
-(5, 'TM-26005', 'Marrakech and the Atlas Foothills', 'Marrakech, Morocco', 'London, United Kingdom', '2027-10-03', '2027-10-08', 'Draft', 3100.00, 'GBP', 5, 5, '2026-11-16 13:05:00', '2026-11-21 10:05:00');
+SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
+START TRANSACTION;
+
+SET @tm_agent_user_id = (SELECT MIN(user_id) FROM Users WHERE role = 'agent' HAVING COUNT(*) = 1);
+SET @tm_traveller_user_id = (SELECT MIN(user_id) FROM Users WHERE role = 'traveller' HAVING COUNT(*) = 1);
+
+-- Lock the profiles so simultaneous imports for this pair run in order.
+SET @tm_agent_id = (SELECT agent_id FROM travel_agents WHERE user_id = @tm_agent_user_id FOR UPDATE);
+SET @tm_traveller_id = (SELECT traveller_id FROM travellers WHERE user_id = @tm_traveller_user_id FOR UPDATE);
+
+-- Adopt the previous seed's proposals when they still belong to its unlinked profiles.
+UPDATE tour_plans AS plan
+JOIN tm_sample_proposals AS sample
+  ON sample.reference_code = plan.reference_code AND sample.legacy_id = plan.plan_id
+JOIN travel_agents AS old_agent ON old_agent.agent_id = plan.agent_id AND old_agent.agent_id = sample.legacy_id
+JOIN travellers AS old_traveller
+  ON old_traveller.traveller_id = plan.traveller_id AND old_traveller.traveller_id = sample.legacy_id
+SET plan.agent_id = @tm_agent_id, plan.traveller_id = @tm_traveller_id
+WHERE @tm_agent_id IS NOT NULL AND @tm_traveller_id IS NOT NULL
+  AND old_agent.user_id IS NULL AND old_agent.display_name = CONCAT('Travel Advisor ', sample.legacy_id)
+  AND old_agent.speciality = sample.legacy_speciality
+  AND old_traveller.user_id IS NULL AND old_traveller.display_name = CONCAT('Traveller 10', sample.legacy_id)
+  AND old_traveller.party_size = sample.legacy_party_size;
+
+-- Remove only the old seed profiles after checking they are still unlinked and unused.
+DELETE old_agent FROM travel_agents AS old_agent
+JOIN tm_sample_proposals AS sample ON sample.legacy_id = old_agent.agent_id
+LEFT JOIN tour_plans AS proposal ON proposal.agent_id = old_agent.agent_id
+LEFT JOIN agent_plans AS private_plan ON private_plan.agent_id = old_agent.agent_id
+WHERE @tm_agent_id IS NOT NULL AND @tm_traveller_id IS NOT NULL
+  AND old_agent.user_id IS NULL AND old_agent.display_name = CONCAT('Travel Advisor ', sample.legacy_id)
+  AND old_agent.speciality = sample.legacy_speciality
+  AND proposal.plan_id IS NULL AND private_plan.agent_plan_id IS NULL;
+
+DELETE old_traveller FROM travellers AS old_traveller
+JOIN tm_sample_proposals AS sample ON sample.legacy_id = old_traveller.traveller_id
+LEFT JOIN tour_plans AS proposal ON proposal.traveller_id = old_traveller.traveller_id
+WHERE @tm_agent_id IS NOT NULL AND @tm_traveller_id IS NOT NULL
+  AND old_traveller.user_id IS NULL AND old_traveller.display_name = CONCAT('Traveller 10', sample.legacy_id)
+  AND old_traveller.party_size = sample.legacy_party_size AND proposal.plan_id IS NULL;
+
+UPDATE tm_sample_proposals AS sample
+JOIN tour_plans AS plan ON plan.reference_code = sample.reference_code
+SET sample.existing_plan_id = plan.plan_id;
+
+-- Use generated IDs for new proposals and add their fixture details once.
+INSERT INTO tour_plans
+(reference_code, title, destination, origin, start_date, end_date, status, estimated_total, currency,
+ traveller_id, agent_id, created_at, updated_at)
+SELECT reference_code, title, destination, origin, start_date, end_date, status, estimated_total, currency,
+       @tm_traveller_id, @tm_agent_id, created_at, updated_at
+FROM tm_sample_proposals
+WHERE existing_plan_id IS NULL AND @tm_agent_id IS NOT NULL AND @tm_traveller_id IS NOT NULL
+ORDER BY legacy_id;
+
+INSERT INTO plan_revisions (plan_id, plan_version, change_summary, created_at)
+SELECT plan.plan_id, plan.version, 'Initial sample proposal', plan.created_at
+FROM tm_sample_proposals AS sample
+JOIN tour_plans AS plan ON plan.reference_code = sample.reference_code
+WHERE sample.existing_plan_id IS NULL
+  AND plan.agent_id = @tm_agent_id AND plan.traveller_id = @tm_traveller_id;
 
 INSERT IGNORE INTO plan_revisions (plan_id, plan_version, change_summary, created_at)
-SELECT plan_id, version, 'Initial proposal version', created_at FROM tour_plans;
+SELECT plan_id, version, 'Existing proposal version', updated_at FROM tour_plans;
 
--- Six itinerary days for each plan.
-INSERT IGNORE INTO tour_days (day_id, plan_id, day_number, travel_date, city, summary) VALUES
-(101, 1, 1, '2027-04-12', 'Tokyo', 'Arrive and settle in'),
-(102, 1, 2, '2027-04-13', 'Tokyo', 'Asakusa and old Tokyo'),
-(103, 1, 3, '2027-04-14', 'Tokyo', 'Meiji Shrine and Shibuya'),
-(104, 1, 4, '2027-04-15', 'Kyoto', 'Rail to Kyoto and Fushimi Inari'),
-(105, 1, 5, '2027-04-16', 'Kyoto', 'Arashiyama and Gion'),
-(106, 1, 6, '2027-04-17', 'Osaka', 'Travel to Osaka and return'),
-(201, 2, 1, '2027-05-08', 'Lisbon', 'Arrive and explore Baixa'),
-(202, 2, 2, '2027-05-09', 'Lisbon', 'Alfama and the waterfront'),
-(203, 2, 3, '2027-05-10', 'Sintra', 'Historic centre and gardens'),
-(204, 2, 4, '2027-05-11', 'Cascais', 'Coastal walk and local lunch'),
-(205, 2, 5, '2027-05-12', 'Lisbon', 'Belém and riverside district'),
-(206, 2, 6, '2027-05-13', 'Lisbon', 'Free morning and return'),
-(301, 3, 1, '2027-11-02', 'Jaipur', 'Arrive and old city walk'),
-(302, 3, 2, '2027-11-03', 'Jaipur', 'Amber Fort and hillside views'),
-(303, 3, 3, '2027-11-04', 'Jaipur', 'City Palace and observatory'),
-(304, 3, 4, '2027-11-05', 'Jaipur', 'Craft quarter and local market'),
-(305, 3, 5, '2027-11-06', 'Jaipur', 'Stepwell visit and free time'),
-(306, 3, 6, '2027-11-07', 'Jaipur', 'Morning at leisure and return'),
-(401, 4, 1, '2027-06-14', 'Lucerne', 'Arrive and lakeside walk'),
-(402, 4, 2, '2027-06-15', 'Lucerne', 'Old town and Chapel Bridge'),
-(403, 4, 3, '2027-06-16', 'Mount Rigi', 'Mountain railway and viewpoints'),
-(404, 4, 4, '2027-06-17', 'Lucerne', 'Lake boat and village visit'),
-(405, 4, 5, '2027-06-18', 'Interlaken', 'Scenic rail and town walk'),
-(406, 4, 6, '2027-06-19', 'Lucerne', 'Breakfast and return journey'),
-(501, 5, 1, '2027-10-03', 'Marrakech', 'Arrive and settle in'),
-(502, 5, 2, '2027-10-04', 'Marrakech', 'Medina and historic quarter'),
-(503, 5, 3, '2027-10-05', 'Marrakech', 'Gardens and artisan workshops'),
-(504, 5, 4, '2027-10-06', 'Atlas foothills', 'Day journey to mountain villages'),
-(505, 5, 5, '2027-10-07', 'Marrakech', 'Market visit and free afternoon'),
-(506, 5, 6, '2027-10-08', 'Marrakech', 'Morning at leisure and return');
+INSERT INTO tour_days (plan_id, day_number, travel_date, city, summary)
+SELECT plan.plan_id, data.day_number, data.travel_date, data.city, data.summary
+FROM (VALUES
+  ROW('TM-26001', 1, '2027-04-12', 'Tokyo', 'Arrive and settle in'),
+  ROW('TM-26001', 2, '2027-04-13', 'Tokyo', 'Asakusa and old Tokyo'),
+  ROW('TM-26001', 3, '2027-04-14', 'Tokyo', 'Meiji Shrine and Shibuya'),
+  ROW('TM-26001', 4, '2027-04-15', 'Kyoto', 'Rail to Kyoto and Fushimi Inari'),
+  ROW('TM-26001', 5, '2027-04-16', 'Kyoto', 'Arashiyama and Gion'),
+  ROW('TM-26001', 6, '2027-04-17', 'Osaka', 'Travel to Osaka and return'),
+  ROW('TM-26002', 1, '2027-05-08', 'Lisbon', 'Arrive and explore Baixa'),
+  ROW('TM-26002', 2, '2027-05-09', 'Lisbon', 'Alfama and the waterfront'),
+  ROW('TM-26002', 3, '2027-05-10', 'Sintra', 'Historic centre and gardens'),
+  ROW('TM-26002', 4, '2027-05-11', 'Cascais', 'Coastal walk and local lunch'),
+  ROW('TM-26002', 5, '2027-05-12', 'Lisbon', 'Belém and riverside district'),
+  ROW('TM-26002', 6, '2027-05-13', 'Lisbon', 'Free morning and return'),
+  ROW('TM-26003', 1, '2027-11-02', 'Jaipur', 'Arrive and old city walk'),
+  ROW('TM-26003', 2, '2027-11-03', 'Jaipur', 'Amber Fort and hillside views'),
+  ROW('TM-26003', 3, '2027-11-04', 'Jaipur', 'City Palace and observatory'),
+  ROW('TM-26003', 4, '2027-11-05', 'Jaipur', 'Craft quarter and local market'),
+  ROW('TM-26003', 5, '2027-11-06', 'Jaipur', 'Stepwell visit and free time'),
+  ROW('TM-26003', 6, '2027-11-07', 'Jaipur', 'Morning at leisure and return'),
+  ROW('TM-26004', 1, '2027-06-14', 'Lucerne', 'Arrive and lakeside walk'),
+  ROW('TM-26004', 2, '2027-06-15', 'Lucerne', 'Old town and Chapel Bridge'),
+  ROW('TM-26004', 3, '2027-06-16', 'Mount Rigi', 'Mountain railway and viewpoints'),
+  ROW('TM-26004', 4, '2027-06-17', 'Lucerne', 'Lake boat and village visit'),
+  ROW('TM-26004', 5, '2027-06-18', 'Interlaken', 'Scenic rail and town walk'),
+  ROW('TM-26004', 6, '2027-06-19', 'Lucerne', 'Breakfast and return journey'),
+  ROW('TM-26005', 1, '2027-10-03', 'Marrakech', 'Arrive and settle in'),
+  ROW('TM-26005', 2, '2027-10-04', 'Marrakech', 'Medina and historic quarter'),
+  ROW('TM-26005', 3, '2027-10-05', 'Marrakech', 'Gardens and artisan workshops'),
+  ROW('TM-26005', 4, '2027-10-06', 'Atlas foothills', 'Day journey to mountain villages'),
+  ROW('TM-26005', 5, '2027-10-07', 'Marrakech', 'Market visit and free afternoon'),
+  ROW('TM-26005', 6, '2027-10-08', 'Marrakech', 'Morning at leisure and return')
+) AS data (reference_code, day_number, travel_date, city, summary)
+JOIN tm_sample_proposals AS sample ON sample.reference_code = data.reference_code
+JOIN tour_plans AS plan ON plan.reference_code = sample.reference_code
+WHERE sample.existing_plan_id IS NULL
+  AND plan.agent_id = @tm_agent_id AND plan.traveller_id = @tm_traveller_id;
 
--- One scheduled activity per itinerary day; additional activities can be added later.
-INSERT IGNORE INTO activities (activity_id, day_id, start_time, title, location, notes, estimated_cost, currency) VALUES
-(1001, 101, '15:00:00', 'Arrival and hotel check-in', 'Tokyo', 'Transfer timing depends on arrival and local conditions.', 0.00, 'GBP'),
-(1002, 102, '09:00:00', 'Asakusa neighbourhood walk', 'Asakusa, Tokyo', 'Allow time for local streets and a relaxed lunch.', 25.00, 'GBP'),
-(1003, 103, '09:30:00', 'Meiji Shrine and Shibuya', 'Shibuya, Tokyo', 'Travel times are approximate.', 15.00, 'GBP'),
-(1004, 104, '08:30:00', 'Rail to Kyoto and Fushimi Inari visit', 'Kyoto', 'Rail arrangements remain proposed until confirmed.', 95.00, 'GBP'),
-(1005, 105, '09:00:00', 'Arashiyama and Gion', 'Kyoto', 'Local transport and entry fees are estimates.', 40.00, 'GBP'),
-(1006, 106, '10:00:00', 'Travel to Osaka and return journey', 'Osaka', 'Return route and timing require confirmation.', 0.00, 'GBP'),
-(2001, 201, '15:00:00', 'Arrival and Baixa orientation walk', 'Baixa, Lisbon', 'A gentle walk after arrival.', 10.00, 'GBP'),
-(2002, 202, '09:30:00', 'Alfama and waterfront walk', 'Alfama, Lisbon', 'Route can be adjusted with the agent.', 15.00, 'GBP'),
-(2003, 203, '09:00:00', 'Sintra historic centre', 'Sintra, Portugal', 'Transport and admission are estimated.', 65.00, 'GBP'),
-(2004, 204, '10:00:00', 'Cascais coastal walk', 'Cascais, Portugal', 'Weather may affect the route.', 20.00, 'GBP'),
-(2005, 205, '09:30:00', 'Belém riverside district', 'Belém, Lisbon', 'Optional museum visits are not included.', 25.00, 'GBP'),
-(2006, 206, '09:00:00', 'Free morning and departure', 'Lisbon', 'Departure transport is subject to confirmation.', 0.00, 'GBP'),
-(3001, 301, '15:00:00', 'Arrival and old city walk', 'Jaipur, India', 'A relaxed introduction to the city.', 10.00, 'GBP'),
-(3002, 302, '08:30:00', 'Amber Fort visit', 'Amer, Jaipur', 'Entry and transport estimates may change.', 35.00, 'GBP'),
-(3003, 303, '09:00:00', 'City Palace and observatory', 'Jaipur, India', 'Opening times should be checked before travel.', 30.00, 'GBP'),
-(3004, 304, '10:00:00', 'Craft quarter and local market', 'Jaipur, India', 'Purchases are not included in the trip estimate.', 15.00, 'GBP'),
-(3005, 305, '09:00:00', 'Stepwell visit and free time', 'Jaipur region', 'Local transport estimate only.', 20.00, 'GBP'),
-(3006, 306, '09:00:00', 'Morning at leisure and departure', 'Jaipur, India', 'Departure timing requires confirmation.', 0.00, 'GBP'),
-(4001, 401, '15:00:00', 'Arrival and lakeside walk', 'Lucerne, Switzerland', 'A relaxed walk after arrival.', 0.00, 'GBP'),
-(4002, 402, '09:00:00', 'Old town and Chapel Bridge', 'Lucerne, Switzerland', 'Public areas; optional visits are not included.', 10.00, 'GBP'),
-(4003, 403, '08:30:00', 'Mountain railway and viewpoints', 'Mount Rigi, Switzerland', 'Rail fare is an estimate and weather dependent.', 120.00, 'GBP'),
-(4004, 404, '09:00:00', 'Lake boat and village visit', 'Lake Lucerne', 'Boat schedule and fare require confirmation.', 90.00, 'GBP'),
-(4005, 405, '08:00:00', 'Scenic rail and Interlaken walk', 'Interlaken, Switzerland', 'Rail routing remains proposed.', 110.00, 'GBP'),
-(4006, 406, '09:00:00', 'Breakfast and return journey', 'Lucerne, Switzerland', 'Return travel is not booked.', 0.00, 'GBP'),
-(5001, 501, '15:00:00', 'Arrival and hotel check-in', 'Marrakech, Morocco', 'Transfer timing depends on arrival.', 0.00, 'GBP'),
-(5002, 502, '09:00:00', 'Medina and historic quarter', 'Marrakech, Morocco', 'Respect local customs and opening hours.', 15.00, 'GBP'),
-(5003, 503, '09:30:00', 'Gardens and artisan workshops', 'Marrakech, Morocco', 'Workshop purchases are not included.', 30.00, 'GBP'),
-(5004, 504, '08:00:00', 'Atlas foothills day journey', 'Atlas foothills, Morocco', 'Route is weather and operator dependent.', 85.00, 'GBP'),
-(5005, 505, '09:00:00', 'Market visit and free afternoon', 'Marrakech, Morocco', 'Personal spending is excluded.', 15.00, 'GBP'),
-(5006, 506, '09:00:00', 'Morning at leisure and departure', 'Marrakech, Morocco', 'Departure transport requires confirmation.', 0.00, 'GBP');
+INSERT INTO activities (day_id, start_time, title, location, notes, estimated_cost, currency)
+SELECT itinerary_day.day_id, data.start_time, data.title, data.location, data.notes, data.estimated_cost, data.currency
+FROM (VALUES
+  ROW('TM-26001', 1, '15:00:00', 'Arrival and hotel check-in', 'Tokyo', 'Transfer timing depends on arrival and local conditions.', 0.00, 'GBP'),
+  ROW('TM-26001', 2, '09:00:00', 'Asakusa neighbourhood walk', 'Asakusa, Tokyo', 'Allow time for local streets and a relaxed lunch.', 25.00, 'GBP'),
+  ROW('TM-26001', 3, '09:30:00', 'Meiji Shrine and Shibuya', 'Shibuya, Tokyo', 'Travel times are approximate.', 15.00, 'GBP'),
+  ROW('TM-26001', 4, '08:30:00', 'Rail to Kyoto and Fushimi Inari visit', 'Kyoto', 'Rail arrangements remain proposed until confirmed.', 95.00, 'GBP'),
+  ROW('TM-26001', 5, '09:00:00', 'Arashiyama and Gion', 'Kyoto', 'Local transport and entry fees are estimates.', 40.00, 'GBP'),
+  ROW('TM-26001', 6, '10:00:00', 'Travel to Osaka and return journey', 'Osaka', 'Return route and timing require confirmation.', 0.00, 'GBP'),
+  ROW('TM-26002', 1, '15:00:00', 'Arrival and Baixa orientation walk', 'Baixa, Lisbon', 'A gentle walk after arrival.', 10.00, 'GBP'),
+  ROW('TM-26002', 2, '09:30:00', 'Alfama and waterfront walk', 'Alfama, Lisbon', 'Route can be adjusted with the agent.', 15.00, 'GBP'),
+  ROW('TM-26002', 3, '09:00:00', 'Sintra historic centre', 'Sintra, Portugal', 'Transport and admission are estimated.', 65.00, 'GBP'),
+  ROW('TM-26002', 4, '10:00:00', 'Cascais coastal walk', 'Cascais, Portugal', 'Weather may affect the route.', 20.00, 'GBP'),
+  ROW('TM-26002', 5, '09:30:00', 'Belém riverside district', 'Belém, Lisbon', 'Optional museum visits are not included.', 25.00, 'GBP'),
+  ROW('TM-26002', 6, '09:00:00', 'Free morning and departure', 'Lisbon', 'Departure transport is subject to confirmation.', 0.00, 'GBP'),
+  ROW('TM-26003', 1, '15:00:00', 'Arrival and old city walk', 'Jaipur, India', 'A relaxed introduction to the city.', 10.00, 'GBP'),
+  ROW('TM-26003', 2, '08:30:00', 'Amber Fort visit', 'Amer, Jaipur', 'Entry and transport estimates may change.', 35.00, 'GBP'),
+  ROW('TM-26003', 3, '09:00:00', 'City Palace and observatory', 'Jaipur, India', 'Opening times should be checked before travel.', 30.00, 'GBP'),
+  ROW('TM-26003', 4, '10:00:00', 'Craft quarter and local market', 'Jaipur, India', 'Purchases are not included in the trip estimate.', 15.00, 'GBP'),
+  ROW('TM-26003', 5, '09:00:00', 'Stepwell visit and free time', 'Jaipur region', 'Local transport estimate only.', 20.00, 'GBP'),
+  ROW('TM-26003', 6, '09:00:00', 'Morning at leisure and departure', 'Jaipur, India', 'Departure timing requires confirmation.', 0.00, 'GBP'),
+  ROW('TM-26004', 1, '15:00:00', 'Arrival and lakeside walk', 'Lucerne, Switzerland', 'A relaxed walk after arrival.', 0.00, 'GBP'),
+  ROW('TM-26004', 2, '09:00:00', 'Old town and Chapel Bridge', 'Lucerne, Switzerland', 'Public areas; optional visits are not included.', 10.00, 'GBP'),
+  ROW('TM-26004', 3, '08:30:00', 'Mountain railway and viewpoints', 'Mount Rigi, Switzerland', 'Rail fare is an estimate and weather dependent.', 120.00, 'GBP'),
+  ROW('TM-26004', 4, '09:00:00', 'Lake boat and village visit', 'Lake Lucerne', 'Boat schedule and fare require confirmation.', 90.00, 'GBP'),
+  ROW('TM-26004', 5, '08:00:00', 'Scenic rail and Interlaken walk', 'Interlaken, Switzerland', 'Rail routing remains proposed.', 110.00, 'GBP'),
+  ROW('TM-26004', 6, '09:00:00', 'Breakfast and return journey', 'Lucerne, Switzerland', 'Return travel is not booked.', 0.00, 'GBP'),
+  ROW('TM-26005', 1, '15:00:00', 'Arrival and hotel check-in', 'Marrakech, Morocco', 'Transfer timing depends on arrival.', 0.00, 'GBP'),
+  ROW('TM-26005', 2, '09:00:00', 'Medina and historic quarter', 'Marrakech, Morocco', 'Respect local customs and opening hours.', 15.00, 'GBP'),
+  ROW('TM-26005', 3, '09:30:00', 'Gardens and artisan workshops', 'Marrakech, Morocco', 'Workshop purchases are not included.', 30.00, 'GBP'),
+  ROW('TM-26005', 4, '08:00:00', 'Atlas foothills day journey', 'Atlas foothills, Morocco', 'Route is weather and operator dependent.', 85.00, 'GBP'),
+  ROW('TM-26005', 5, '09:00:00', 'Market visit and free afternoon', 'Marrakech, Morocco', 'Personal spending is excluded.', 15.00, 'GBP'),
+  ROW('TM-26005', 6, '09:00:00', 'Morning at leisure and departure', 'Marrakech, Morocco', 'Departure transport requires confirmation.', 0.00, 'GBP')
+) AS data (reference_code, day_number, start_time, title, location, notes, estimated_cost, currency)
+JOIN tm_sample_proposals AS sample ON sample.reference_code = data.reference_code
+JOIN tour_plans AS plan ON plan.reference_code = sample.reference_code
+JOIN tour_days AS itinerary_day ON itinerary_day.plan_id = plan.plan_id AND itinerary_day.day_number = data.day_number
+WHERE sample.existing_plan_id IS NULL
+  AND plan.agent_id = @tm_agent_id AND plan.traveller_id = @tm_traveller_id;
 
--- Indicative estimates only. Each set of five cost rows sums to its plan total.
-INSERT IGNORE INTO trip_costs (cost_id, plan_id, category, amount, currency, inclusion_note) VALUES
-(10001, 1, 'Proposed flights', 1800.00, 'GBP', 'Indicative return flights for two travellers.'),
-(10002, 1, 'Accommodation', 750.00, 'GBP', 'Five hotel nights.'),
-(10003, 1, 'Rail and local transport', 460.00, 'GBP', 'Proposed intercity rail and local transport.'),
-(10004, 1, 'Activities', 210.00, 'GBP', 'Listed activities and estimated entry costs.'),
-(10005, 1, 'Planning fee', 80.00, 'GBP', 'Travel planning service estimate.'),
-(20001, 2, 'Proposed flights', 980.00, 'GBP', 'Indicative return flights for two travellers.'),
-(20002, 2, 'Accommodation', 820.00, 'GBP', 'Five hotel nights.'),
-(20003, 2, 'Rail and local transport', 410.00, 'GBP', 'Proposed rail and local transport.'),
-(20004, 2, 'Activities', 560.00, 'GBP', 'Listed activities and estimated entry costs.'),
-(20005, 2, 'Planning fee', 80.00, 'GBP', 'Travel planning service estimate.'),
-(30001, 3, 'Proposed flights', 760.00, 'GBP', 'Indicative return flights for one traveller.'),
-(30002, 3, 'Accommodation', 640.00, 'GBP', 'Five hotel nights.'),
-(30003, 3, 'Rail and local transport', 390.00, 'GBP', 'Proposed local transport.'),
-(30004, 3, 'Activities', 530.00, 'GBP', 'Listed activities and estimated entry costs.'),
-(30005, 3, 'Planning fee', 80.00, 'GBP', 'Travel planning service estimate.'),
-(40001, 4, 'Proposed flights', 1450.00, 'GBP', 'Indicative return flights for two travellers.'),
-(40002, 4, 'Accommodation', 1320.00, 'GBP', 'Five hotel nights.'),
-(40003, 4, 'Rail and local transport', 700.00, 'GBP', 'Proposed rail and local transport.'),
-(40004, 4, 'Activities', 650.00, 'GBP', 'Listed activities and estimated entry costs.'),
-(40005, 4, 'Planning fee', 80.00, 'GBP', 'Travel planning service estimate.'),
-(50001, 5, 'Proposed flights', 1150.00, 'GBP', 'Indicative return flights for three travellers.'),
-(50002, 5, 'Accommodation', 880.00, 'GBP', 'Five hotel nights.'),
-(50003, 5, 'Rail and local transport', 490.00, 'GBP', 'Proposed local transport.'),
-(50004, 5, 'Activities', 500.00, 'GBP', 'Listed activities and estimated entry costs.'),
-(50005, 5, 'Planning fee', 80.00, 'GBP', 'Travel planning service estimate.');
+INSERT INTO trip_costs (plan_id, category, amount, currency, inclusion_note)
+SELECT plan.plan_id, data.category, data.amount, data.currency, data.inclusion_note
+FROM (VALUES
+  ROW('TM-26001', 'Proposed flights', 1800.00, 'GBP', 'Indicative return flights for two travellers.'),
+  ROW('TM-26001', 'Accommodation', 750.00, 'GBP', 'Five hotel nights.'),
+  ROW('TM-26001', 'Rail and local transport', 460.00, 'GBP', 'Proposed intercity rail and local transport.'),
+  ROW('TM-26001', 'Activities', 210.00, 'GBP', 'Listed activities and estimated entry costs.'),
+  ROW('TM-26001', 'Planning fee', 80.00, 'GBP', 'Travel planning service estimate.'),
+  ROW('TM-26002', 'Proposed flights', 980.00, 'GBP', 'Indicative return flights for two travellers.'),
+  ROW('TM-26002', 'Accommodation', 820.00, 'GBP', 'Five hotel nights.'),
+  ROW('TM-26002', 'Rail and local transport', 410.00, 'GBP', 'Proposed rail and local transport.'),
+  ROW('TM-26002', 'Activities', 560.00, 'GBP', 'Listed activities and estimated entry costs.'),
+  ROW('TM-26002', 'Planning fee', 80.00, 'GBP', 'Travel planning service estimate.'),
+  ROW('TM-26003', 'Proposed flights', 760.00, 'GBP', 'Indicative return flights for one traveller.'),
+  ROW('TM-26003', 'Accommodation', 640.00, 'GBP', 'Five hotel nights.'),
+  ROW('TM-26003', 'Rail and local transport', 390.00, 'GBP', 'Proposed local transport.'),
+  ROW('TM-26003', 'Activities', 530.00, 'GBP', 'Listed activities and estimated entry costs.'),
+  ROW('TM-26003', 'Planning fee', 80.00, 'GBP', 'Travel planning service estimate.'),
+  ROW('TM-26004', 'Proposed flights', 1450.00, 'GBP', 'Indicative return flights for two travellers.'),
+  ROW('TM-26004', 'Accommodation', 1320.00, 'GBP', 'Five hotel nights.'),
+  ROW('TM-26004', 'Rail and local transport', 700.00, 'GBP', 'Proposed rail and local transport.'),
+  ROW('TM-26004', 'Activities', 650.00, 'GBP', 'Listed activities and estimated entry costs.'),
+  ROW('TM-26004', 'Planning fee', 80.00, 'GBP', 'Travel planning service estimate.'),
+  ROW('TM-26005', 'Proposed flights', 1150.00, 'GBP', 'Indicative return flights for three travellers.'),
+  ROW('TM-26005', 'Accommodation', 880.00, 'GBP', 'Five hotel nights.'),
+  ROW('TM-26005', 'Rail and local transport', 490.00, 'GBP', 'Proposed local transport.'),
+  ROW('TM-26005', 'Activities', 500.00, 'GBP', 'Listed activities and estimated entry costs.'),
+  ROW('TM-26005', 'Planning fee', 80.00, 'GBP', 'Travel planning service estimate.')
+) AS data (reference_code, category, amount, currency, inclusion_note)
+JOIN tm_sample_proposals AS sample ON sample.reference_code = data.reference_code
+JOIN tour_plans AS plan ON plan.reference_code = sample.reference_code
+WHERE sample.existing_plan_id IS NULL
+  AND plan.agent_id = @tm_agent_id AND plan.traveller_id = @tm_traveller_id;
 
-INSERT IGNORE INTO flight_estimates
-(flight_id, plan_id, outbound_route, return_route, departure_date, return_date, estimated_amount, currency, estimate_note) VALUES
-(1, 1, 'London to Tokyo', 'Osaka to London', '2027-04-12', '2027-04-17', 1800.00, 'GBP', 'Indicative only; fare and availability are not confirmed.'),
-(2, 2, 'Manchester to Lisbon', 'Lisbon to Manchester', '2027-05-08', '2027-05-13', 980.00, 'GBP', 'Indicative only; fare and availability are not confirmed.'),
-(3, 3, 'London to Jaipur', 'Jaipur to London', '2027-11-02', '2027-11-07', 760.00, 'GBP', 'Indicative only; fare and availability are not confirmed.'),
-(4, 4, 'Birmingham to Zurich', 'Zurich to Birmingham', '2027-06-14', '2027-06-19', 1450.00, 'GBP', 'Indicative only; fare and availability are not confirmed.'),
-(5, 5, 'London to Marrakech', 'Marrakech to London', '2027-10-03', '2027-10-08', 1150.00, 'GBP', 'Indicative only; fare and availability are not confirmed.');
+INSERT INTO flight_estimates (plan_id, outbound_route, return_route, departure_date, return_date, estimated_amount, currency, estimate_note)
+SELECT plan.plan_id, data.outbound_route, data.return_route, data.departure_date, data.return_date, data.estimated_amount, data.currency, data.estimate_note
+FROM (VALUES
+  ROW('TM-26001', 'London to Tokyo', 'Osaka to London', '2027-04-12', '2027-04-17', 1800.00, 'GBP', 'Indicative only; fare and availability are not confirmed.'),
+  ROW('TM-26002', 'Manchester to Lisbon', 'Lisbon to Manchester', '2027-05-08', '2027-05-13', 980.00, 'GBP', 'Indicative only; fare and availability are not confirmed.'),
+  ROW('TM-26003', 'London to Jaipur', 'Jaipur to London', '2027-11-02', '2027-11-07', 760.00, 'GBP', 'Indicative only; fare and availability are not confirmed.'),
+  ROW('TM-26004', 'Birmingham to Zurich', 'Zurich to Birmingham', '2027-06-14', '2027-06-19', 1450.00, 'GBP', 'Indicative only; fare and availability are not confirmed.'),
+  ROW('TM-26005', 'London to Marrakech', 'Marrakech to London', '2027-10-03', '2027-10-08', 1150.00, 'GBP', 'Indicative only; fare and availability are not confirmed.')
+) AS data (reference_code, outbound_route, return_route, departure_date, return_date, estimated_amount, currency, estimate_note)
+JOIN tm_sample_proposals AS sample ON sample.reference_code = data.reference_code
+JOIN tour_plans AS plan ON plan.reference_code = sample.reference_code
+WHERE sample.existing_plan_id IS NULL
+  AND plan.agent_id = @tm_agent_id AND plan.traveller_id = @tm_traveller_id;
 
--- Video destinations still require a human agent to select and verify a specific public video.
-INSERT IGNORE INTO travel_videos (video_id, plan_id, title, video_url, review_status) VALUES
-(1, 1, 'Tokyo and Kyoto destination video', NULL, 'Pending'),
-(2, 2, 'Lisbon destination video', NULL, 'Pending'),
-(3, 3, 'Jaipur destination video', NULL, 'Pending'),
-(4, 4, 'Lucerne destination video', NULL, 'Pending'),
-(5, 5, 'Marrakech destination video', NULL, 'Pending');
+INSERT INTO travel_videos (plan_id, title, video_url, review_status)
+SELECT plan.plan_id, data.title, data.video_url, data.review_status
+FROM (VALUES
+  ROW('TM-26001', 'Tokyo and Kyoto destination video', NULL, 'Pending'),
+  ROW('TM-26002', 'Lisbon destination video', NULL, 'Pending'),
+  ROW('TM-26003', 'Jaipur destination video', NULL, 'Pending'),
+  ROW('TM-26004', 'Lucerne destination video', NULL, 'Pending'),
+  ROW('TM-26005', 'Marrakech destination video', NULL, 'Pending')
+) AS data (reference_code, title, video_url, review_status)
+JOIN tm_sample_proposals AS sample ON sample.reference_code = data.reference_code
+JOIN tour_plans AS plan ON plan.reference_code = sample.reference_code
+WHERE sample.existing_plan_id IS NULL
+  AND plan.agent_id = @tm_agent_id AND plan.traveller_id = @tm_traveller_id;
 
-INSERT IGNORE INTO traveller_feedback (feedback_id, plan_id, message, feedback_status, submitted_at) VALUES
-(1, 1, 'Please include more time for local food and neighbourhood walks.', 'New', '2026-11-22 14:30:00'),
-(2, 2, 'The coastal day looks good; please keep the morning start flexible.', 'Addressed', '2026-11-20 11:10:00'),
-(3, 3, 'The updated activity order works for the current itinerary.', 'Addressed', '2026-11-19 16:20:00'),
-(4, 4, 'Please clarify which rail legs are included in the estimate.', 'New', '2026-11-22 09:45:00'),
-(5, 5, 'Please note the expected walking level for the mountain day.', 'New', '2026-11-21 17:05:00');
+INSERT INTO traveller_feedback (plan_id, message, feedback_status, submitted_at)
+SELECT plan.plan_id, data.message, data.feedback_status, data.submitted_at
+FROM (VALUES
+  ROW('TM-26001', 'Please include more time for local food and neighbourhood walks.', 'New', '2026-11-22 14:30:00'),
+  ROW('TM-26002', 'The coastal day looks good; please keep the morning start flexible.', 'Addressed', '2026-11-20 11:10:00'),
+  ROW('TM-26003', 'The updated activity order works for the current itinerary.', 'Addressed', '2026-11-19 16:20:00'),
+  ROW('TM-26004', 'Please clarify which rail legs are included in the estimate.', 'New', '2026-11-22 09:45:00'),
+  ROW('TM-26005', 'Please note the expected walking level for the mountain day.', 'New', '2026-11-21 17:05:00')
+) AS data (reference_code, message, feedback_status, submitted_at)
+JOIN tm_sample_proposals AS sample ON sample.reference_code = data.reference_code
+JOIN tour_plans AS plan ON plan.reference_code = sample.reference_code
+WHERE sample.existing_plan_id IS NULL
+  AND plan.agent_id = @tm_agent_id AND plan.traveller_id = @tm_traveller_id;
+
+-- Add sample conversations on the shared Tokyo proposal.
+INSERT INTO offer_comments (plan_id, user_id, message, comment_status, created_at)
+SELECT plan.plan_id, comments.user_id, comments.message, 'Addressed', TIMESTAMPADD(SECOND, comments.delay_seconds, plan.updated_at)
+FROM tour_plans AS plan
+CROSS JOIN (
+  SELECT @tm_traveller_user_id AS user_id, '[Sample] Is the Kyoto rail journey included in the estimate?' AS message, 0 AS delay_seconds
+  UNION ALL
+  SELECT @tm_agent_user_id, '[Sample] Yes, the Kyoto rail fare is in the rail and local transport estimate.', 60
+) AS comments
+WHERE plan.reference_code = 'TM-26001' AND plan.status IN ('Shared', 'Approved') AND plan.version = 1
+  AND plan.agent_id = @tm_agent_id AND plan.traveller_id = @tm_traveller_id
+  AND NOT EXISTS (
+    SELECT 1 FROM offer_comments AS existing
+    WHERE existing.plan_id = plan.plan_id AND existing.user_id = comments.user_id AND existing.message = comments.message
+  );
+
+-- Match the sample confirmations to the current proposal state and account roles.
+INSERT INTO plan_confirmations (plan_id, user_id, plan_version, status, confirmed_at, reviewed_by, reviewed_at)
+SELECT plan.plan_id, @tm_traveller_user_id, plan.version,
+       IF(plan.status = 'Approved', 'Approved', 'Pending'),
+       IF(plan.status = 'Approved', TIMESTAMPADD(HOUR, -1, plan.updated_at), plan.updated_at),
+       IF(plan.status = 'Approved', @tm_agent_user_id, NULL),
+       IF(plan.status = 'Approved', plan.updated_at, NULL)
+FROM tour_plans AS plan
+WHERE ((plan.reference_code = 'TM-26001' AND plan.status = 'Shared')
+    OR (plan.reference_code = 'TM-26003' AND plan.status = 'Approved'))
+  AND plan.version = 1 AND plan.agent_id = @tm_agent_id AND plan.traveller_id = @tm_traveller_id
+  AND NOT EXISTS (
+    SELECT 1 FROM plan_confirmations AS existing
+    WHERE existing.plan_id = plan.plan_id AND existing.user_id = @tm_traveller_user_id
+      AND existing.plan_version = plan.version
+  );
+
+-- Copy the Lisbon sample into the agent's private workspace.
+SET @tm_lisbon_plan_id = (SELECT plan_id FROM tour_plans WHERE reference_code = 'TM-26002'
+  AND agent_id = @tm_agent_id AND traveller_id = @tm_traveller_id);
+
+INSERT INTO agent_plans
+(agent_id, title, destination, origin, start_date, end_date, party_size, currency,
+ overview, itinerary, flight_details, cost_breakdown, video_links, created_at)
+SELECT @tm_agent_id, 'Lisbon and the Atlantic Coast (sample plan)', plan.destination, plan.origin,
+       plan.start_date, plan.end_date, traveller.party_size, plan.currency,
+       'Private planning notes for Lisbon, Sintra and Cascais.', '', '', '', '', plan.created_at
+FROM tour_plans AS plan
+JOIN travellers AS traveller ON traveller.traveller_id = plan.traveller_id
+WHERE plan.plan_id = @tm_lisbon_plan_id
+  AND NOT EXISTS (
+    SELECT 1 FROM agent_plans AS existing
+    WHERE existing.agent_id = @tm_agent_id
+      AND (existing.created_at = plan.created_at OR existing.title = 'Lisbon and the Atlantic Coast (sample plan)')
+  );
+
+SET @tm_private_plan_id = IF(ROW_COUNT() = 1, LAST_INSERT_ID(), NULL);
+
+INSERT INTO agent_plan_days (agent_plan_id, day_number, travel_date, city, summary)
+SELECT @tm_private_plan_id, day_number, travel_date, city, summary
+FROM tour_days WHERE plan_id = @tm_lisbon_plan_id AND @tm_private_plan_id IS NOT NULL;
+
+INSERT INTO agent_plan_activities (agent_plan_day_id, start_time, title, location, notes, estimated_cost, currency)
+SELECT private_day.agent_plan_day_id, activity.start_time, activity.title, activity.location,
+       activity.notes, activity.estimated_cost, activity.currency
+FROM tour_days AS itinerary_day
+JOIN activities AS activity ON activity.day_id = itinerary_day.day_id
+JOIN agent_plan_days AS private_day
+  ON private_day.agent_plan_id = @tm_private_plan_id AND private_day.day_number = itinerary_day.day_number
+WHERE itinerary_day.plan_id = @tm_lisbon_plan_id;
+
+INSERT INTO agent_plan_flights
+(agent_plan_id, outbound_route, return_route, departure_date, return_date, estimated_amount, currency, estimate_note)
+SELECT @tm_private_plan_id, outbound_route, return_route, departure_date, return_date, estimated_amount, currency, estimate_note
+FROM flight_estimates WHERE plan_id = @tm_lisbon_plan_id AND @tm_private_plan_id IS NOT NULL;
+
+INSERT INTO agent_plan_costs (agent_plan_id, category, amount, currency, inclusion_note)
+SELECT @tm_private_plan_id, category, amount, currency, inclusion_note
+FROM trip_costs WHERE plan_id = @tm_lisbon_plan_id AND @tm_private_plan_id IS NOT NULL;
+
+INSERT INTO agent_plan_videos (agent_plan_id, title, video_url, review_status)
+SELECT @tm_private_plan_id, 'Lisbon Region tourism video', 'https://www.youtube.com/watch?v=KEFS8kwZLk0', 'Pending'
+WHERE @tm_private_plan_id IS NOT NULL;
+
+COMMIT;
+DROP TEMPORARY TABLE tm_sample_proposals;

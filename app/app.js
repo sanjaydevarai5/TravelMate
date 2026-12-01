@@ -2,6 +2,7 @@
 const path = require('path');
 const express = require('express');
 const session = require('express-session');
+const MySqlSessionStore = require('./services/sessionStore');
 const { User } = require('./models/user');
 const { TravelAgent } = require('./models/travelAgent');
 const { Traveller } = require('./models/traveller');
@@ -61,6 +62,7 @@ if (!sessionSecret) {
 app.use(session({
     name: 'travelmate.sid',
     secret: sessionSecret,
+    store: new MySqlSessionStore(),
     resave: false,
     saveUninitialized: false,
     cookie: {

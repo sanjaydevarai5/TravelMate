@@ -25,10 +25,11 @@ http://localhost:3000
 
 ### TravelMate database setup
 
-Use `sd2-db.sql` as the single schema and seed-data file. Import it into a new database
-for a complete setup. It also adds the activity-specific feedback fields and revision
-history table when run against an existing database using the current TravelMate schema;
-existing rows are kept and sample records are inserted with `INSERT IGNORE`.
+Use `sd2-db.sql` to create or update the TravelMate schema. To load the sample trips,
+register one Travel agent and one Traveller, then import the file again. The seed
+uses those accounts for both the private agent plan and the traveller-facing proposals.
+On databases with the previous sample data, it links the old sample proposals to
+those accounts and removes the unused placeholder profiles.
 
 The script expects the current TravelMate table structure. For a database that still has
 the original Sprint 3 schema, export its data and create a database with this complete
