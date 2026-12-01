@@ -1,0 +1,264 @@
+extends layout
+
+block title
+  | #{isEdit ? 'Edit plan' : 'Create plan'} — TravelMate
+
+block content
+  section.auth-page
+    .auth-card.auth-card-wide.agent-plan-editor
+      p.eyebrow Private agent workspace
+      h1= isEdit ? 'Edit plan' : 'Create plan'
+      p.auth-intro Add trip details, multiple itinerary days and activities, an estimated flight, cost items and destination links. The plan reference and total are calculated automatically. Traveller comments and approval start in a separate proposal.
+      if error
+        .ui-notice(role='alert')= error
+      form.auth-fields.agent-plan-fields(method='post', action=isEdit ? '/agent/plans/' + plan.agent_plan_id + '/edit' : '/agent/plans')
+        h2 Plan overview
+        label.form-field.wide-field
+          span Plan title
+          input(type='text', name='title', value=plan.title, maxlength='160', required)
+        label.form-field
+          span Destination
+          input(type='text', name='destination', value=plan.destination, maxlength='160', required)
+        label.form-field
+          span Travelling from
+          input(type='text', name='origin', value=plan.origin, maxlength='120', required)
+        .form-grid
+          label.form-field
+            span Start date
+            input(type='date', name='start_date', value=plan.start_date_input, required)
+          label.form-field
+            span End date
+            input(type='date', name='end_date', value=plan.end_date_input, required)
+        .form-grid
+          label.form-field
+            span Travellers
+            input(type='number', name='party_size', min='1', max='20', value=plan.party_size || 1, required)
+          label.form-field
+            span Currency
+            select(name='currency')
+              option(value='GBP', selected=plan.currency === 'GBP') GBP
+              option(value='EUR', selected=plan.currency === 'EUR') EUR
+              option(value='USD', selected=plan.currency === 'USD') USD
+              option(value='INR', selected=plan.currency === 'INR') INR
+        label.form-field.wide-field
+          span Overview
+          textarea(name='overview', rows='2', maxlength='3000')= plan.overview
+
+        .plan-section-heading.wide-field
+          div
+            h2 Itinerary
+            p Add each travel day with its city, summary and activities.
+          button.button.button-secondary(type='button', data-add-row='day') Add day
+        #plan-days.plan-repeat-list.wide-field
+          each day in plan.days
+            .plan-repeat-card(data-row='day')
+              .plan-repeat-heading
+                strong Day details
+                button.plan-remove-row(type='button', aria-label='Remove this day') Remove
+              .plan-fields-grid
+                label.form-field
+                  span Day number
+                  input(type='number', name='day_number', min='1', max='31', value=day.day_number)
+                label.form-field
+                  span Date
+                  input(type='date', name='day_date', value=day.day_date)
+                label.form-field
+                  span City
+                  input(type='text', name='day_city', value=day.city, maxlength='100')
+                label.form-field.wide-field
+                  span Day summary
+                  input(type='text', name='day_summary', value=day.summary, maxlength='255')
+
+        .plan-section-heading.wide-field
+          div
+            h2 Activities
+            p Link each activity to an itinerary day.
+          button.button.button-secondary(type='button', data-add-row='activity') Add activity
+        #plan-activities.plan-repeat-list.wide-field
+          each activity in plan.activities
+            .plan-repeat-card(data-row='activity')
+              .plan-repeat-heading
+                strong Activity
+                button.plan-remove-row(type='button', aria-label='Remove this activity') Remove
+              .plan-fields-grid
+                label.form-field
+                  span Day number
+                  input(type='number', name='activity_day_number', min='1', max='31', value=activity.day_number || 1)
+                label.form-field
+                  span Activity title
+                  input(type='text', name='activity_title', value=activity.title, maxlength='160')
+                label.form-field
+                  span Location
+                  input(type='text', name='activity_location', value=activity.location, maxlength='160')
+                label.form-field
+                  span Start time
+                  input(type='time', name='activity_start_time', value=activity.start_time)
+                label.form-field
+                  span Estimated cost
+                  input(type='number', name='activity_cost', min='0', step='0.01', value=activity.cost)
+                label.form-field.wide-field
+                  span Notes
+                  input(type='text', name='activity_notes', value=activity.notes, maxlength='500')
+
+        h2 Flight estimate
+        .plan-fields-grid.wide-field
+          label.form-field
+            span Outbound route
+            input(type='text', name='outbound_route', value=plan.outbound_route, maxlength='160')
+          label.form-field
+            span Return route
+            input(type='text', name='return_route', value=plan.return_route, maxlength='160')
+          label.form-field
+            span Departure date
+            input(type='date', name='flight_departure', value=plan.flight_departure)
+          label.form-field
+            span Return date
+            input(type='date', name='flight_return', value=plan.flight_return)
+          label.form-field
+            span Estimated amount
+            input(type='number', name='flight_amount', min='0', step='0.01', value=plan.flight_amount)
+          label.form-field
+            span Estimate note
+            input(type='text', name='flight_note', value=plan.flight_note || 'Indicative only; fare and availability are not confirmed.', maxlength='255')
+
+        .plan-section-heading.wide-field
+          div
+            h2 Cost breakdown
+            p Add each priced category and what it includes.
+          button.button.button-secondary(type='button', data-add-row='cost') Add cost
+        #plan-costs.plan-repeat-list.wide-field
+          each cost in plan.costs
+            .plan-repeat-card(data-row='cost')
+              .plan-repeat-heading
+                strong Cost item
+                button.plan-remove-row(type='button', aria-label='Remove this cost') Remove
+              .plan-fields-grid
+                label.form-field
+                  span Category
+                  input(type='text', name='cost_category', value=cost.category, maxlength='100')
+                label.form-field
+                  span Amount
+                  input(type='number', name='cost_amount', min='0', step='0.01', value=cost.amount)
+                label.form-field.wide-field
+                  span What is included?
+                  input(type='text', name='cost_note', value=cost.note, maxlength='255')
+
+        .plan-section-heading.wide-field
+          div
+            h2 Destination links
+            p Add public video or destination links for this plan.
+          button.button.button-secondary(type='button', data-add-row='video') Add link
+        #plan-videos.plan-repeat-list.wide-field
+          each video in plan.videos
+            .plan-repeat-card(data-row='video')
+              .plan-repeat-heading
+                strong Destination link
+                button.plan-remove-row(type='button', aria-label='Remove this link') Remove
+              .plan-fields-grid
+                label.form-field
+                  span Title
+                  input(type='text', name='video_title', value=video.title, maxlength='160')
+                label.form-field
+                  span HTTPS URL
+                  input(type='url', name='video_url', value=video.url, maxlength='500')
+                label.form-field
+                  span Link review
+                  select(name='video_status')
+                    option(value='Pending', selected=video.status !== 'Verified') Awaiting review
+                    option(value='Verified', selected=video.status === 'Verified') Verified
+
+        button.button.button-primary(type='submit')= isEdit ? 'Save plan details' : 'Create plan'
+      a.text-link(href=isEdit ? '/agent/plans/' + plan.agent_plan_id : '/agent/plans') Cancel
+
+      template#day-row-template
+        .plan-repeat-card(data-row='day')
+          .plan-repeat-heading
+            strong Day details
+            button.plan-remove-row(type='button', aria-label='Remove this day') Remove
+          .plan-fields-grid
+            label.form-field
+              span Day number
+              input(type='number', name='day_number', min='1', max='31')
+            label.form-field
+              span Date
+              input(type='date', name='day_date')
+            label.form-field
+              span City
+              input(type='text', name='day_city', maxlength='100')
+            label.form-field.wide-field
+              span Day summary
+              input(type='text', name='day_summary', maxlength='255')
+      template#activity-row-template
+        .plan-repeat-card(data-row='activity')
+          .plan-repeat-heading
+            strong Activity
+            button.plan-remove-row(type='button', aria-label='Remove this activity') Remove
+          .plan-fields-grid
+            label.form-field
+              span Day number
+              input(type='number', name='activity_day_number', min='1', max='31', value='1')
+            label.form-field
+              span Activity title
+              input(type='text', name='activity_title', maxlength='160')
+            label.form-field
+              span Location
+              input(type='text', name='activity_location', maxlength='160')
+            label.form-field
+              span Start time
+              input(type='time', name='activity_start_time')
+            label.form-field
+              span Estimated cost
+              input(type='number', name='activity_cost', min='0', step='0.01')
+            label.form-field.wide-field
+              span Notes
+              input(type='text', name='activity_notes', maxlength='500')
+      template#cost-row-template
+        .plan-repeat-card(data-row='cost')
+          .plan-repeat-heading
+            strong Cost item
+            button.plan-remove-row(type='button', aria-label='Remove this cost') Remove
+          .plan-fields-grid
+            label.form-field
+              span Category
+              input(type='text', name='cost_category', maxlength='100')
+            label.form-field
+              span Amount
+              input(type='number', name='cost_amount', min='0', step='0.01')
+            label.form-field.wide-field
+              span What is included?
+              input(type='text', name='cost_note', maxlength='255')
+      template#video-row-template
+        .plan-repeat-card(data-row='video')
+          .plan-repeat-heading
+            strong Destination link
+            button.plan-remove-row(type='button', aria-label='Remove this link') Remove
+          .plan-fields-grid
+            label.form-field
+              span Title
+              input(type='text', name='video_title', maxlength='160')
+            label.form-field
+              span HTTPS URL
+              input(type='url', name='video_url', maxlength='500')
+            label.form-field
+              span Link review
+              select(name='video_status')
+                option(value='Pending', selected=true) Awaiting review
+                option(value='Verified') Verified
+
+      script.
+        document.querySelectorAll('[data-add-row]').forEach(function(button) {
+          button.addEventListener('click', function() {
+            var kind = button.dataset.addRow;
+            var template = document.getElementById(kind + '-row-template');
+            var target = document.getElementById('plan-' + (kind === 'day' ? 'days' : kind === 'activity' ? 'activities' : kind === 'cost' ? 'costs' : 'videos'));
+            target.appendChild(template.content.cloneNode(true));
+          });
+        });
+        document.addEventListener('click', function(event) {
+          var remove = event.target.closest('.plan-remove-row');
+          if (!remove) return;
+          var list = remove.closest('.plan-repeat-list');
+          var rows = list.querySelectorAll('[data-row]');
+          if (rows.length > 1) remove.closest('[data-row]').remove();
+          else remove.closest('[data-row]').querySelectorAll('input').forEach(function(input) { input.value = ''; });
+        });

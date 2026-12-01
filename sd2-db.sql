@@ -68,6 +68,100 @@ CREATE TABLE IF NOT EXISTS tour_plans (
     REFERENCES travel_agents (agent_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
+-- Private agent-owned trip plans are managed separately from traveller proposals.
+CREATE TABLE IF NOT EXISTS agent_plans (
+  agent_plan_id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  agent_id INT UNSIGNED NOT NULL,
+  title VARCHAR(160) NOT NULL,
+  destination VARCHAR(160) NOT NULL,
+  origin VARCHAR(120) NOT NULL,
+  start_date DATE NOT NULL,
+  end_date DATE NOT NULL,
+  party_size TINYINT UNSIGNED NOT NULL DEFAULT 1,
+  currency CHAR(3) NOT NULL DEFAULT 'GBP',
+  overview TEXT NOT NULL,
+  itinerary TEXT NOT NULL,
+  flight_details TEXT NOT NULL,
+  cost_breakdown TEXT NOT NULL,
+  video_links TEXT NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (agent_plan_id),
+  KEY idx_agent_plans_owner (agent_id, updated_at),
+  KEY idx_agent_plans_destination (destination),
+  CONSTRAINT fk_agent_plans_agent FOREIGN KEY (agent_id)
+    REFERENCES travel_agents (agent_id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS agent_plan_days (
+  agent_plan_day_id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  agent_plan_id INT UNSIGNED NOT NULL,
+  day_number TINYINT UNSIGNED NOT NULL,
+  travel_date DATE NOT NULL,
+  city VARCHAR(100) NOT NULL,
+  summary VARCHAR(255) NOT NULL,
+  PRIMARY KEY (agent_plan_day_id),
+  UNIQUE KEY uq_agent_plan_days_order (agent_plan_id, day_number),
+  CONSTRAINT fk_agent_plan_days_plan FOREIGN KEY (agent_plan_id)
+    REFERENCES agent_plans (agent_plan_id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS agent_plan_activities (
+  agent_plan_activity_id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  agent_plan_day_id INT UNSIGNED NOT NULL,
+  start_time TIME NULL,
+  title VARCHAR(160) NOT NULL,
+  location VARCHAR(160) NOT NULL,
+  notes VARCHAR(500) NOT NULL DEFAULT '',
+  estimated_cost DECIMAL(10,2) NOT NULL DEFAULT 0,
+  currency CHAR(3) NOT NULL DEFAULT 'GBP',
+  PRIMARY KEY (agent_plan_activity_id),
+  KEY idx_agent_plan_activities_day (agent_plan_day_id),
+  CONSTRAINT fk_agent_plan_activities_day FOREIGN KEY (agent_plan_day_id)
+    REFERENCES agent_plan_days (agent_plan_day_id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS agent_plan_flights (
+  agent_plan_flight_id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  agent_plan_id INT UNSIGNED NOT NULL,
+  outbound_route VARCHAR(160) NOT NULL,
+  return_route VARCHAR(160) NOT NULL,
+  departure_date DATE NOT NULL,
+  return_date DATE NOT NULL,
+  estimated_amount DECIMAL(10,2) NOT NULL,
+  currency CHAR(3) NOT NULL DEFAULT 'GBP',
+  estimate_note VARCHAR(255) NOT NULL,
+  PRIMARY KEY (agent_plan_flight_id),
+  UNIQUE KEY uq_agent_plan_flights_plan (agent_plan_id),
+  CONSTRAINT fk_agent_plan_flights_plan FOREIGN KEY (agent_plan_id)
+    REFERENCES agent_plans (agent_plan_id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS agent_plan_costs (
+  agent_plan_cost_id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  agent_plan_id INT UNSIGNED NOT NULL,
+  category VARCHAR(100) NOT NULL,
+  amount DECIMAL(10,2) NOT NULL,
+  currency CHAR(3) NOT NULL DEFAULT 'GBP',
+  inclusion_note VARCHAR(255) NOT NULL DEFAULT '',
+  PRIMARY KEY (agent_plan_cost_id),
+  KEY idx_agent_plan_costs_plan (agent_plan_id),
+  CONSTRAINT fk_agent_plan_costs_plan FOREIGN KEY (agent_plan_id)
+    REFERENCES agent_plans (agent_plan_id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS agent_plan_videos (
+  agent_plan_video_id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  agent_plan_id INT UNSIGNED NOT NULL,
+  title VARCHAR(160) NOT NULL,
+  video_url VARCHAR(500) NOT NULL,
+  review_status ENUM('Pending', 'Verified') NOT NULL DEFAULT 'Pending',
+  PRIMARY KEY (agent_plan_video_id),
+  KEY idx_agent_plan_videos_plan (agent_plan_id),
+  CONSTRAINT fk_agent_plan_videos_plan FOREIGN KEY (agent_plan_id)
+    REFERENCES agent_plans (agent_plan_id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
 CREATE TABLE IF NOT EXISTS tour_days (
   day_id INT UNSIGNED NOT NULL AUTO_INCREMENT,
   plan_id INT UNSIGNED NOT NULL,
@@ -186,6 +280,23 @@ CREATE TABLE IF NOT EXISTS plan_revisions (
   UNIQUE KEY uq_plan_revisions_plan_version (plan_id, plan_version),
   CONSTRAINT fk_plan_revisions_plan FOREIGN KEY (plan_id)
     REFERENCES tour_plans (plan_id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS offer_comments (
+  comment_id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  plan_id INT UNSIGNED NOT NULL,
+  user_id INT UNSIGNED NOT NULL,
+  message VARCHAR(1000) NOT NULL,
+  comment_status ENUM('New', 'Addressed') NOT NULL DEFAULT 'New',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (comment_id),
+  KEY idx_offer_comments_plan (plan_id, created_at),
+  KEY idx_offer_comments_user (user_id),
+  KEY idx_offer_comments_status (comment_status),
+  CONSTRAINT fk_offer_comments_plan FOREIGN KEY (plan_id)
+    REFERENCES tour_plans (plan_id) ON DELETE CASCADE,
+  CONSTRAINT fk_offer_comments_user FOREIGN KEY (user_id)
+    REFERENCES Users (user_id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 -- Add feedback context to an already-current database only when the columns,

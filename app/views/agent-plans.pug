@@ -1,0 +1,32 @@
+extends layout
+
+block title
+  | My plans — TravelMate
+
+block content
+  section.dashboard-page
+    .dashboard-shell
+      .page-heading.dashboard-heading
+        div
+          p.eyebrow Private agent workspace
+          h1 My plans
+          p Create and manage your trip plans here. Create a proposal separately when you are ready to prepare an offer for a traveller.
+        a.button.button-primary(href='/agent/plans/new') Create plan
+      if error
+        .dashboard-alert(role='alert')= error
+      if plans.length
+        .agent-plan-grid
+          each plan in plans
+            article.agent-plan-card
+              p.eyebrow= plan.destination
+              h2= plan.title
+              p.agent-plan-dates #{plan.start_date_label} – #{plan.end_date_label} · #{plan.party_size} traveller#{plan.party_size === 1 ? '' : 's'}
+              p.agent-plan-origin From #{plan.origin}
+              .agent-plan-card-actions
+                a.button.button-secondary(href='/agent/plans/' + plan.agent_plan_id) View plan
+                a.row-link(href='/agent/plans/' + plan.agent_plan_id + '/edit') Edit
+      else
+        .empty-state
+          h2 No plans yet
+          p Create an agent-managed trip plan with itinerary, flight, cost and video details.
+          a.button.button-primary(href='/agent/plans/new') Create your first plan

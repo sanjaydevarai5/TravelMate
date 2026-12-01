@@ -15,9 +15,11 @@ block content
           else
             p.eyebrow Travel agent workspace
             h1 Tour plans
-            p Review current proposals, destinations, schedules and estimated costs.
+            p Create proposals and manage each plan’s itinerary, flights, costs, comments and sharing from its detail page.
         a.button.button-secondary(href='/') Back to home
         if loggedIn && userRole === 'agent'
+          a.button.button-secondary(href='/agent/plans') My plans
+          a.button.button-secondary(href='/agent/plans/new') Create plan
           a.button.button-primary(href='/plans/new') Create proposal
 
       .status-summary(aria-label='Plan totals by status')
@@ -124,8 +126,8 @@ block content
                     span.status-pill(class='status-' + plan.status.toLowerCase())= plan.status
                   if userRole === 'agent'
                     td
-                      if plan.new_feedback_count > 0
-                        a.feedback-alert(href='/trips/' + plan.plan_id)= plan.new_feedback_count + ' new'
+                      if plan.new_feedback_count > 0 || plan.new_comment_count > 0
+                        a.feedback-alert(href='/trips/' + plan.plan_id + '#comments')= plan.new_feedback_count + ' feedback · ' + plan.new_comment_count + ' comments'
                       else
                         span.muted-cell None
                   td
@@ -139,7 +141,7 @@ block content
             p Adjust the search or filters to see more tour plans.
           else if userRole === 'agent'
             h2 No proposals are linked to this agent profile yet
-            p Plans appear here when their travel agent profile is linked to your account.
+            p Create a proposal to open your plan workspace. From there you can add itinerary days and activities, flight estimates, costs and videos, review comments, then share it with a traveller.
             a.button.button-primary(href='/plans/new') Create proposal
           else
             h2 No shared offers are available yet

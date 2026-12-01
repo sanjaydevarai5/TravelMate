@@ -15,6 +15,8 @@ header.site-header
         if userRole === 'traveller'
           a(href='/saved-trips') Saved trips
         else if userRole === 'agent'
+          a(href='/agent/plans') My plans
+          a(href='/agent/plans/new') Create plan
           a(href='/plans/new') Create proposal
     .nav-actions
       if loggedIn

@@ -169,6 +169,38 @@ h2 { margin-bottom: 15px; font-size: clamp(2.35rem, 4vw, 3.55rem); line-height: 
 .detail-title-row { display: flex; align-items: center; flex-wrap: wrap; gap: 15px; }
 .detail-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; margin: 0 0 18px; }
 .detail-actions form, .feedback-list form, .video-list + form { margin: 0; }
+.agent-plan-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+.agent-plan-card { padding: 22px; border: 1px solid var(--line); border-radius: 7px; background: white; }
+.agent-plan-card h2 { margin: 0 0 10px; font-family: inherit; font-size: 1.15rem; font-weight: 700; letter-spacing: -.02em; }
+.agent-plan-card .eyebrow { margin-bottom: 9px; }
+.agent-plan-dates, .agent-plan-origin { margin: 0 0 8px; color: var(--muted); font-size: .82rem; }
+.agent-plan-card-actions { display: flex; align-items: center; gap: 14px; margin-top: 17px; }
+.agent-plan-content { margin-top: 18px; }
+.plan-preserve { margin-bottom: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.65; }
+.agent-plan-editor { width: min(1180px, 100%); }
+.agent-plan-editor h2 { margin: 12px 0 0; font-family: inherit; font-size: 1rem; font-weight: 700; letter-spacing: -.02em; }
+.agent-plan-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.agent-plan-fields > h2, .agent-plan-fields > h3, .agent-plan-fields > .form-grid, .agent-plan-fields > .wide-field,
+.agent-plan-fields > .plan-fields-grid, .agent-plan-fields > .plan-section-heading, .agent-plan-fields > .plan-repeat-list,
+.agent-plan-fields > .button { grid-column: 1 / -1; }
+.agent-plan-fields > .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.plan-section-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 8px; }
+.plan-section-heading h2 { margin: 0; }
+.plan-section-heading p { margin: 4px 0 0; color: var(--muted); font-size: .78rem; }
+.plan-section-heading .button { min-height: 38px; padding: 0 13px; font-size: .76rem; }
+.plan-fields-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.plan-fields-grid > .wide-field { grid-column: 1 / -1; }
+.plan-repeat-list { display: grid; gap: 12px; }
+.plan-repeat-card { padding: 15px; border: 1px solid var(--line); border-radius: 6px; background: #fbfcf9; }
+.plan-repeat-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; color: var(--forest); font-size: .82rem; }
+.plan-repeat-heading button { padding: 5px 8px; border: 0; color: #8b4a3b; background: transparent; cursor: pointer; font: inherit; font-size: .75rem; font-weight: 700; }
+.plan-repeat-card .plan-fields-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.plan-repeat-card .plan-fields-grid > .wide-field { grid-column: 1 / -1; }
+.agent-plan-editor .form-field textarea { min-height: 90px; }
+.agent-plan-editor .auth-fields .button { width: auto; justify-self: start; padding-inline: 22px; }
+.agent-plan-tools { display: flex; flex-wrap: wrap; gap: 8px; margin: -5px 0 20px; }
+.agent-plan-tools a { padding: 8px 11px; border: 1px solid var(--line); border-radius: 5px; color: var(--forest); background: white; font-size: .76rem; font-weight: 700; text-decoration: none; }
+.agent-plan-tools a:hover, .agent-plan-tools a:focus-visible { border-color: var(--forest); background: #f5f8f4; }
 .management-form { margin-top: 15px; padding: 16px; display: grid; gap: 12px; border: 1px solid var(--line); border-radius: 6px; background: #fbfcf9; }
 .management-form h3 { margin: 0; font-size: .9rem; }
 .management-form .button { justify-self: start; }
@@ -284,6 +316,26 @@ h2 { margin-bottom: 15px; font-size: clamp(2.35rem, 4vw, 3.55rem); line-height: 
 .share-readiness p { margin: 15px 0 0; }
 .button:disabled { cursor: not-allowed; opacity: .55; transform: none; }
 .feedback-context { margin-bottom: 5px; color: var(--forest); font-size: .72rem; font-weight: 700; }
+.agent-contact { margin-top: 18px; }
+.agent-contact h2, .offer-comments h2 { margin-bottom: 8px; font-family: inherit; font-size: 1.12rem; font-weight: 700; letter-spacing: -.02em; }
+.agent-contact p { margin: 8px 0 0; display: flex; flex-wrap: wrap; gap: 10px; font-size: .84rem; }
+.agent-contact p strong { min-width: 55px; color: var(--muted); }
+.agent-contact a { color: var(--forest); }
+.offer-comments { margin-top: 20px; }
+.offer-comments .panel-heading { margin-bottom: 8px; }
+.comment-privacy { margin: 0 0 17px; color: var(--muted); font-size: .76rem; line-height: 1.5; }
+.offer-comment-list { margin: 0 0 17px; padding: 0; list-style: none; }
+.offer-comment-list > li { padding: 15px 0; border-top: 1px solid var(--line); }
+.comment-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; }
+.comment-heading strong { font-size: .84rem; }
+.comment-heading span, .comment-heading time { color: var(--muted); font-size: .72rem; }
+.offer-comment-list > li > p { margin: 8px 0; color: var(--ink); font-size: .86rem; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.comment-status { display: inline-block; color: #8a5a14; font-size: .72rem; }
+.comment-addressed { color: var(--forest); }
+.offer-comments form { margin-top: 12px; }
+.offer-comments .button { min-height: 42px; font-size: .82rem; }
+.comment-login { margin: 12px 0 0; font-size: .82rem; }
+.comment-login a { color: var(--forest); font-weight: 700; }
 .revision-history { margin-top: 20px; }
 .revision-list { display: grid; gap: 10px; }
 .revision-list li { display: flex; justify-content: space-between; gap: 20px; padding: 12px 0; border-top: 1px solid var(--line); }
@@ -303,6 +355,7 @@ h2 { margin-bottom: 15px; font-size: clamp(2.35rem, 4vw, 3.55rem); line-height: 
 .simple-state p:not(.eyebrow) { color: var(--muted); }
 
 @media (max-width: 980px) {
+  .plan-fields-grid, .plan-repeat-card .plan-fields-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .hero { min-height: auto; gap: 45px; padding: 65px 0 75px; }
   h1 { font-size: clamp(3rem, 6vw, 4.25rem); }
   .hero-image { height: 420px; }
@@ -315,6 +368,9 @@ h2 { margin-bottom: 15px; font-size: clamp(2.35rem, 4vw, 3.55rem); line-height: 
 }
 
 @media (max-width: 700px) {
+  .agent-plan-fields { grid-template-columns: 1fr; }
+  .agent-plan-fields > .form-grid { grid-template-columns: 1fr; }
+  .plan-fields-grid, .plan-repeat-card .plan-fields-grid { grid-template-columns: 1fr; }
   .nav-inner { width: calc(100% - 36px); min-height: 72px; flex-wrap: wrap; gap: 12px; padding: 15px 0 12px; }
   .nav-links { order: 3; width: 100%; gap: 23px; overflow-x: auto; padding: 4px 0; }
   .nav-links a { flex: 0 0 auto; font-size: .82rem; }

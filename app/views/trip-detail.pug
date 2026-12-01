@@ -36,6 +36,13 @@ block content
           if pendingConfirmation
             form(method='post', action='/trips/' + plan.plan_id + '/approve')
               button.button.button-primary(type='submit') Verify confirmation and approve
+        nav.agent-plan-tools(aria-label='Proposal management sections')
+          a(href='#itinerary-panel') Itinerary and activities
+          a(href='#feedback-panel') Feedback
+          a(href='#comments') Comments
+          a(href='#flight-panel') Flight estimate
+          a(href='#cost-panel') Costs
+          a(href='#video-panel') Destination videos
       if canConfirm
         form(method='post', action='/trips/' + plan.plan_id + '/confirm')
           button.button.button-primary(type='submit') Confirm this proposal version
@@ -66,15 +73,30 @@ block content
           else
             strong Group size not specified
         .overview-item
-          span Prepared by
+          span Travel agent
           strong= plan.agent_name
         .overview-item
           span Plan reference
           strong= plan.reference_code
 
+      if showAgentContact
+        section.detail-panel.agent-contact(aria-labelledby='agent-contact-heading')
+          h2#agent-contact-heading Contact the travel agent
+          if plan.agent_email || plan.agent_phone
+            if plan.agent_email
+              p
+                strong Email
+                a(href='mailto:' + plan.agent_email)= plan.agent_email
+            if plan.agent_phone
+              p
+                strong Phone
+                a(href='tel:' + plan.agent_phone)= plan.agent_phone
+          else
+            p.empty-inline The agent has not added contact details to their profile yet.
+
       .detail-columns
         .detail-main-column
-          section.detail-panel
+          section.detail-panel#itinerary-panel
             .panel-heading
               div
                 p.eyebrow Itinerary
@@ -191,7 +213,7 @@ block content
                       input(type='text', name='currency', value=plan.currency, maxlength='3', required)
                     button.button.button-primary(type='submit') Add activity
 
-          section.detail-panel
+          section.detail-panel#feedback-panel
             .panel-heading
               div
                 p.eyebrow Traveller feedback
@@ -223,7 +245,7 @@ block content
               a.button.button-primary(href='/trips/' + plan.plan_id + '/feedback/new')= plan.status === 'Approved' ? 'Request a revision' : 'Request changes'
 
         aside.detail-side-column
-          section.detail-panel
+          section.detail-panel#flight-panel
             p.eyebrow Flights
             h2 Proposed routing
             if flights
@@ -266,7 +288,7 @@ block content
                 form(method='post', action='/flights/' + flights.flight_id + '/delete')
                   button.button.button-secondary(type='submit') Delete flight estimate
 
-          section.detail-panel
+          section.detail-panel#cost-panel
             p.eyebrow Cost breakdown
             h2 Estimated costs
             if costs.length
@@ -319,7 +341,7 @@ block content
                   input(type='text', name='inclusion_note', maxlength='255')
                 button.button.button-primary(type='submit') Add cost
 
-          section.detail-panel
+          section.detail-panel#video-panel
             p.eyebrow Destination links
             h2 Travel videos
             if videos.length
@@ -350,6 +372,42 @@ block content
                   span HTTPS URL
                   input(type='url', name='video_url', maxlength='500', required)
                 button.button.button-primary(type='submit') Add link
+
+      section.detail-panel.offer-comments#comments(aria-labelledby='comments-heading')
+        .panel-heading
+          div
+            p.eyebrow Questions and discussion
+            h2#comments-heading Comments
+        p.comment-privacy Comments are visible to people viewing this shared offer. Please do not include private contact or payment information.
+        if comments.length
+          ul.offer-comment-list
+            each comment in comments
+              li
+                .comment-heading
+                  if loggedIn && ((userRole === 'agent' && canManage) || uid == comment.user_id)
+                    strong= comment.author_name
+                  else
+                    strong= comment.author_role === 'agent' ? 'Travel agent' : 'Traveller'
+                  span= comment.author_role === 'agent' ? 'Travel agent' : 'Traveller'
+                  time= comment.created_at_label
+                p= comment.message
+                if comment.author_role === 'traveller'
+                  span.comment-status(class=comment.comment_status === 'Addressed' ? 'comment-addressed' : '')= comment.comment_status === 'Addressed' ? 'Addressed by agent' : 'Awaiting agent response'
+                if canManage && comment.author_role === 'traveller' && comment.comment_status !== 'Addressed'
+                  form(method='post', action='/comments/' + comment.comment_id + '/status')
+                    input(type='hidden', name='comment_status', value='Addressed')
+                    button.button.button-secondary(type='submit') Mark addressed
+        else
+          p.empty-inline No comments yet. Ask the agent a question about this offer.
+        if canPostComment
+          form.management-form(method='post', action='/trips/' + plan.plan_id + '/comments')
+            label.form-field
+              span= userRole === 'agent' ? 'Reply to the traveller' : 'Your comment or question'
+              textarea(name='message', maxlength='1000', rows='4', required)
+            button.button.button-primary(type='submit')= userRole === 'agent' ? 'Post reply' : 'Post comment'
+        else if !loggedIn
+          p.comment-login
+            a(href='/login') Sign in as a traveller to comment on this offer.
 
       if revisions.length
         section.detail-panel.revision-history(aria-labelledby='revision-history-heading')

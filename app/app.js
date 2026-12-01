@@ -13,6 +13,7 @@ const { TripCost } = require('./models/tripCost');
 const { TravelVideo } = require('./models/travelVideo');
 const { TravellerFeedback } = require('./models/travellerFeedback');
 const { PlanConfirmation } = require('./models/planConfirmation');
+const { OfferComment } = require('./models/offerComment');
 require('dotenv').config();
 
 // Create express app
@@ -90,6 +91,7 @@ const tripCostModel = new TripCost();
 const travelVideoModel = new TravelVideo();
 const travellerFeedbackModel = new TravellerFeedback();
 const planConfirmationModel = new PlanConfirmation();
+const offerCommentModel = new OfferComment();
 
 // Shared validation and formatting helpers for dashboard and trip data.
 const planStatuses = ['Draft', 'Shared', 'Approved'];
@@ -530,7 +532,344 @@ app.post('/profile/password', requireLogin, async function(req, res) {
     return res.redirect('/profile?password=1');
 });
 
-// Create and maintain proposals for the signed-in travel agent.
+// Private trip plans are separate from traveller-facing proposals and can only
+// be read or changed by the agent who created them.
+function formValues(body, name, limit, transform) {
+    const values = body[name] === undefined ? [] : Array.isArray(body[name]) ? body[name] : [body[name]];
+    return values.map(function(value) { return transform ? transform(value) : cleanText(value, limit); });
+}
+
+function agentPlanFormData(body) {
+    const dayNumbers = formValues(body, 'day_number', 2, function(value) { return cleanText(value, 2) ? Number(value) : null; });
+    const dayDates = formValues(body, 'day_date', 10, cleanDate);
+    const dayCities = formValues(body, 'day_city', 100);
+    const daySummaries = formValues(body, 'day_summary', 255);
+    const activityDays = formValues(body, 'activity_day_number', 2, function(value) { return cleanText(value, 2) ? Number(value) : null; });
+    const activities = formValues(body, 'activity_title', 160).map(function(title, index) {
+        const costValue = formValues(body, 'activity_cost', 20, formAmount)[index];
+        return {
+            day_number: activityDays[index], title: title,
+            location: formValues(body, 'activity_location', 160)[index] || '',
+            start_time: formValues(body, 'activity_start_time', 8)[index] || null,
+            cost: costValue === undefined ? null : costValue,
+            notes: formValues(body, 'activity_notes', 500)[index] || ''
+        };
+    });
+    const costCategories = formValues(body, 'cost_category', 100);
+    const costAmounts = formValues(body, 'cost_amount', 20, formAmount);
+    const costNotes = formValues(body, 'cost_note', 255);
+    const videoStatuses = formValues(body, 'video_status', 10);
+    const videos = formValues(body, 'video_title', 160).map(function(title, index) {
+        const rawUrl = formValues(body, 'video_url', 500)[index] || '';
+        return { title: title, url: safeHttpsUrl(rawUrl), hasUrl: Boolean(rawUrl),
+            status: videoStatuses[index] === 'Verified' ? 'Verified' : 'Pending' };
+    });
+    const data = {
+        title: cleanText(body.title, 160),
+        destination: cleanText(body.destination, 160),
+        origin: cleanText(body.origin, 120),
+        start_date: cleanDate(body.start_date),
+        end_date: cleanDate(body.end_date),
+        party_size: Number(body.party_size),
+        currency: cleanCurrency(body.currency) || 'GBP',
+        overview: cleanText(body.overview, 3000),
+        itinerary: '',
+        flight_details: '',
+        cost_breakdown: '',
+        video_links: '',
+        days: dayNumbers.map(function(dayNumber, index) {
+            return { day_number: dayNumber, travel_date: dayDates[index], day_date: dayDates[index], city: dayCities[index] || '',
+                summary: daySummaries[index] || '' };
+        }),
+        activities: activities,
+        outbound_route: cleanText(body.outbound_route, 160),
+        return_route: cleanText(body.return_route, 160),
+        flight_departure: cleanDate(body.flight_departure),
+        flight_return: cleanDate(body.flight_return),
+        flight_amount: body.flight_amount === '' || body.flight_amount === undefined ? null : formAmount(body.flight_amount),
+        flight_note: cleanText(body.flight_note, 255),
+        costs: costCategories.map(function(category, index) {
+            return { category: category, amount: costAmounts[index] === undefined ? null : costAmounts[index], note: costNotes[index] || '' };
+        }),
+        videos: videos
+    };
+    data.day_numbers = dayNumbers;
+    data.day_dates = dayDates;
+    data.flight_note = cleanText(body.flight_note, 255);
+    data.flight_amount = body.flight_amount === '' || body.flight_amount === undefined ? null : formAmount(body.flight_amount);
+    return data;
+}
+
+function validAgentPlan(data) {
+    if (!(data.title && data.destination && data.origin && data.start_date && data.end_date
+        && data.end_date >= data.start_date && Number.isInteger(data.party_size)
+        && data.party_size >= 1 && data.party_size <= 20 && supportedCurrencies.has(data.currency))) return false;
+
+    const dayIds = new Set();
+    for (const day of data.days) {
+        const blank = !day.day_number && !day.travel_date && !day.city && !day.summary;
+        if (blank) continue;
+        if (!Number.isInteger(day.day_number) || day.day_number < 1 || day.day_number > 31
+            || !day.travel_date || day.travel_date < data.start_date || day.travel_date > data.end_date
+            || !day.city || !day.summary || dayIds.has(day.day_number)) return false;
+        dayIds.add(day.day_number);
+    }
+    for (const activity of data.activities) {
+        const hasActivity = activity.title || activity.location || activity.start_time || activity.cost !== null || activity.notes;
+        if (!hasActivity) continue;
+        if (!dayIds.has(activity.day_number) || !activity.title || !activity.location || activity.cost === null) return false;
+    }
+    const hasFlight = data.outbound_route || data.return_route || data.flight_departure || data.flight_return || data.flight_amount !== null;
+    if (hasFlight && (!data.outbound_route || !data.return_route || !data.flight_departure || !data.flight_return
+        || data.flight_return < data.flight_departure || data.flight_departure < data.start_date
+        || data.flight_return > data.end_date || data.flight_amount === null)) return false;
+    for (const cost of data.costs) {
+        if (cost.category || cost.amount !== null) {
+            if (!cost.category || cost.amount === null) return false;
+        }
+    }
+    for (const video of data.videos) {
+        if (video.title || video.hasUrl) {
+            if (!video.title || !video.url) return false;
+        }
+    }
+    return true;
+}
+
+async function saveAgentPlanDetails(planId, agentId, data) {
+    const ownsPlan = await db.query('SELECT agent_plan_id FROM agent_plans WHERE agent_plan_id = ? AND agent_id = ? LIMIT 1', [planId, agentId]);
+    if (!ownsPlan.length) return false;
+    const oldDays = await db.query('SELECT agent_plan_day_id FROM agent_plan_days WHERE agent_plan_id = ?', [planId]);
+    for (const day of oldDays) await db.query('DELETE FROM agent_plan_days WHERE agent_plan_day_id = ?', [day.agent_plan_day_id]);
+    await db.query('DELETE FROM agent_plan_flights WHERE agent_plan_id = ?', [planId]);
+    await db.query('DELETE FROM agent_plan_costs WHERE agent_plan_id = ?', [planId]);
+    await db.query('DELETE FROM agent_plan_videos WHERE agent_plan_id = ?', [planId]);
+    const dayIds = new Map();
+    for (const day of data.days) {
+        if (!day.day_number || !day.travel_date || !day.city || !day.summary) continue;
+        const result = await db.query(`INSERT INTO agent_plan_days (agent_plan_id, day_number, travel_date, city, summary)
+            VALUES (?, ?, ?, ?, ?)`, [planId, day.day_number, day.travel_date, day.city, day.summary]);
+        dayIds.set(day.day_number, result.insertId);
+    }
+    for (const activity of data.activities) {
+        if (!activity.title || !activity.location || activity.cost === null) continue;
+        await db.query(`INSERT INTO agent_plan_activities
+            (agent_plan_day_id, start_time, title, location, notes, estimated_cost, currency)
+            VALUES (?, ?, ?, ?, ?, ?, ?)`, [dayIds.get(activity.day_number), activity.start_time,
+            activity.title, activity.location, activity.notes, activity.cost, data.currency]);
+    }
+    if (data.outbound_route && data.return_route && data.flight_departure && data.flight_return && data.flight_amount !== null) {
+        await db.query(`INSERT INTO agent_plan_flights
+            (agent_plan_id, outbound_route, return_route, departure_date, return_date, estimated_amount, currency, estimate_note)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, [planId, data.outbound_route, data.return_route, data.flight_departure,
+            data.flight_return, data.flight_amount, data.currency, data.flight_note || 'Indicative only; fare and availability are not confirmed.']);
+    }
+    for (const cost of data.costs) {
+        if (!cost.category || cost.amount === null) continue;
+        await db.query(`INSERT INTO agent_plan_costs (agent_plan_id, category, amount, currency, inclusion_note)
+            VALUES (?, ?, ?, ?, ?)`, [planId, cost.category, cost.amount, data.currency, cost.note]);
+    }
+    for (const video of data.videos) {
+        if (!video.title || !video.url) continue;
+        await db.query('INSERT INTO agent_plan_videos (agent_plan_id, title, video_url, review_status) VALUES (?, ?, ?, ?)',
+            [planId, video.title, video.url, video.status]);
+    }
+    return true;
+}
+
+function renderAgentPlanForm(res, plan, isEdit, error, statusCode) {
+    res.status(statusCode || 200).render('agent-plan-form', {
+        plan: Object.assign({
+            title: '', destination: '', origin: '', start_date_input: '', end_date_input: '',
+            party_size: 1, currency: 'GBP', overview: '', days: [{ day_number: 1, day_date: '', city: '', summary: '' }],
+            activities: [{ day_number: 1, title: '', location: '', start_time: '', cost: '', notes: '' }],
+            outbound_route: '', return_route: '', flight_departure: '', flight_return: '', flight_amount: '', flight_note: '',
+            costs: [{ category: '', amount: '', note: '' }], videos: [{ title: '', url: '' }]
+        }, plan, {
+            days: plan && plan.days && plan.days.length ? plan.days : [{ day_number: 1, day_date: '', city: '', summary: '' }],
+            activities: plan && plan.activities && plan.activities.length ? plan.activities : [{ day_number: 1, title: '', location: '', start_time: '', cost: '', notes: '' }],
+            costs: plan && plan.costs && plan.costs.length ? plan.costs : [{ category: '', amount: '', note: '' }],
+            videos: plan && plan.videos && plan.videos.length ? plan.videos : [{ title: '', url: '' }]
+        }),
+        isEdit: isEdit,
+        error: error || ''
+    });
+}
+
+app.get('/agent/plans', requireRole('agent'), async function(req, res) {
+    try {
+        const agentId = await currentProfileId('agent', req.session.uid);
+        const plans = agentId ? await db.query(`SELECT agent_plan_id, title, destination, origin, party_size,
+            DATE_FORMAT(start_date, '%d %b %Y') AS start_date_label,
+            DATE_FORMAT(end_date, '%d %b %Y') AS end_date_label
+            FROM agent_plans WHERE agent_id = ? ORDER BY updated_at DESC, agent_plan_id DESC`, [agentId]) : [];
+        res.render('agent-plans', { plans: plans, error: agentId ? '' : 'Your agent profile is not available.' });
+    } catch (error) {
+        console.error('Agent plans could not be loaded:', error.message);
+        res.status(503).render('agent-plans', { plans: [], error: 'Plans are temporarily unavailable.' });
+    }
+});
+
+app.get('/agent/plans/new', requireRole('agent'), function(req, res) {
+    renderAgentPlanForm(res, null, false, '');
+});
+
+app.post('/agent/plans', requireRole('agent'), async function(req, res) {
+    const data = agentPlanFormData(req.body);
+    if (!validAgentPlan(data)) {
+        return renderAgentPlanForm(res, Object.assign(data, {
+            start_date_input: data.start_date, end_date_input: data.end_date
+        }), false, 'Check the required plan details and make sure every day, activity, flight, cost or link you started is complete and uses valid dates.', 400);
+    }
+    try {
+        const agentId = await currentProfileId('agent', req.session.uid);
+        if (!agentId) return res.status(403).send('Your agent profile is not available.');
+        const result = await db.query(`INSERT INTO agent_plans
+            (agent_id, title, destination, origin, start_date, end_date, party_size, currency,
+             overview, itinerary, flight_details, cost_breakdown, video_links)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [agentId, data.title, data.destination, data.origin, data.start_date, data.end_date,
+            data.party_size, data.currency, data.overview, data.itinerary, data.flight_details,
+            data.cost_breakdown, data.video_links]);
+        await saveAgentPlanDetails(result.insertId, agentId, data);
+        res.redirect(`/agent/plans/${result.insertId}`);
+    } catch (error) {
+        console.error('Agent plan creation failed:', error.message);
+        return renderAgentPlanForm(res, Object.assign(data, {
+            start_date_input: data.start_date, end_date_input: data.end_date
+        }), false, 'Unable to create the plan. Please try again.', 503);
+    }
+});
+
+app.get('/agent/plans/:id/edit', requireRole('agent'), async function(req, res) {
+    const id = cleanId(req.params.id);
+    if (!id) return res.status(404).render('not-found');
+    try {
+        const agentId = await currentProfileId('agent', req.session.uid);
+        const rows = await db.query('SELECT * FROM agent_plans WHERE agent_plan_id = ? AND agent_id = ? LIMIT 1', [id, agentId || 0]);
+        if (!rows.length) return res.status(404).render('not-found');
+        const plan = rows[0];
+        plan.start_date_input = dateInput(plan.start_date);
+        plan.end_date_input = dateInput(plan.end_date);
+        const [days, flights, costs, videos, activities] = await Promise.all([
+            db.query(`SELECT d.*, DATE_FORMAT(d.travel_date, '%Y-%m-%d') AS day_date
+                FROM agent_plan_days d WHERE d.agent_plan_id = ? ORDER BY d.day_number`, [id]),
+            db.query('SELECT * FROM agent_plan_flights WHERE agent_plan_id = ? LIMIT 1', [id]),
+            db.query('SELECT * FROM agent_plan_costs WHERE agent_plan_id = ? ORDER BY agent_plan_cost_id', [id]),
+            db.query('SELECT * FROM agent_plan_videos WHERE agent_plan_id = ? ORDER BY agent_plan_video_id', [id]),
+            db.query(`SELECT a.*, d.day_number FROM agent_plan_activities a
+                JOIN agent_plan_days d ON d.agent_plan_day_id = a.agent_plan_day_id
+                WHERE d.agent_plan_id = ? ORDER BY d.day_number, a.start_time, a.agent_plan_activity_id`, [id])
+        ]);
+        plan.days = days.map(function(day) { return Object.assign({}, day, { city: day.city, summary: day.summary }); });
+        plan.activities = activities.map(function(activity) {
+            return { day_number: activity.day_number, title: activity.title, location: activity.location,
+                start_time: activity.start_time, cost: activity.estimated_cost, notes: activity.notes };
+        });
+        if (flights.length) Object.assign(plan, {
+            outbound_route: flights[0].outbound_route, return_route: flights[0].return_route,
+            flight_departure: dateInput(flights[0].departure_date), flight_return: dateInput(flights[0].return_date),
+            flight_amount: flights[0].estimated_amount, flight_note: flights[0].estimate_note
+        });
+        plan.costs = costs.map(function(cost) {
+            return { category: cost.category, amount: cost.amount, note: cost.inclusion_note };
+        });
+        plan.videos = videos.map(function(video) { return { title: video.title, url: video.video_url, status: video.review_status }; });
+        renderAgentPlanForm(res, plan, true, '');
+    } catch (error) {
+        console.error('Agent plan could not be loaded for editing:', error.message);
+        res.status(503).send('Unable to load this plan for editing.');
+    }
+});
+
+app.get('/agent/plans/:id', requireRole('agent'), async function(req, res) {
+    const id = cleanId(req.params.id);
+    if (!id) return res.status(404).render('not-found');
+    try {
+        const agentId = await currentProfileId('agent', req.session.uid);
+        const rows = await db.query(`SELECT p.*, a.display_name AS agent_name,
+            DATE_FORMAT(p.start_date, '%d %B %Y') AS start_date_label,
+            DATE_FORMAT(p.end_date, '%d %B %Y') AS end_date_label
+            FROM agent_plans p JOIN travel_agents a ON a.agent_id = p.agent_id
+            WHERE p.agent_plan_id = ? AND p.agent_id = ? LIMIT 1`, [id, agentId || 0]);
+        if (!rows.length) return res.status(404).render('not-found');
+        const plan = rows[0];
+        const [days, flights, costs, videos] = await Promise.all([
+            db.query(`SELECT d.*, DATE_FORMAT(d.travel_date, '%a, %d %b %Y') AS travel_date_label
+                FROM agent_plan_days d WHERE d.agent_plan_id = ? ORDER BY d.day_number`, [id]),
+            db.query(`SELECT *, DATE_FORMAT(departure_date, '%d %b %Y') AS departure_date_label,
+                DATE_FORMAT(return_date, '%d %b %Y') AS return_date_label
+                FROM agent_plan_flights WHERE agent_plan_id = ? LIMIT 1`, [id]),
+            db.query('SELECT * FROM agent_plan_costs WHERE agent_plan_id = ? ORDER BY agent_plan_cost_id', [id]),
+            db.query('SELECT * FROM agent_plan_videos WHERE agent_plan_id = ? ORDER BY agent_plan_video_id', [id])
+        ]);
+        for (const day of days) {
+            day.activities = await db.query('SELECT * FROM agent_plan_activities WHERE agent_plan_day_id = ? ORDER BY start_time, agent_plan_activity_id', [day.agent_plan_day_id]);
+            day.activities = day.activities.map(function(activity) {
+                return Object.assign({}, activity, {
+                    estimated_cost_label: displayMoney(activity.estimated_cost, activity.currency)
+                });
+            });
+        }
+        const flight = flights[0] ? Object.assign({}, flights[0], {
+            estimated_amount_label: displayMoney(flights[0].estimated_amount, flights[0].currency)
+        }) : null;
+        const displayCosts = costs.map(function(item) {
+            return Object.assign({}, item, { amount_label: displayMoney(item.amount, item.currency) });
+        });
+        let total = costs.reduce(function(sum, item) { return sum + Number(item.amount || 0); }, 0);
+        if (flight && !costs.some(function(item) { return /flight/i.test(item.category); })) {
+            total += Number(flight.estimated_amount || 0);
+            displayCosts.unshift({ category: 'Proposed flights', inclusion_note: 'Indicative flight estimate.', amount_label: flight.estimated_amount_label });
+        }
+        plan.estimated_total_label = displayMoney(total, plan.currency);
+        plan.reference_code = `AP-${String(plan.agent_plan_id).padStart(5, '0')}`;
+        res.render('agent-plan-detail', { plan: plan, days: days, flights: flight, costs: displayCosts, videos: videos });
+    } catch (error) {
+        console.error('Agent plan could not be opened:', error.message);
+        res.status(503).send('Unable to open this plan.');
+    }
+});
+
+app.post('/agent/plans/:id/edit', requireRole('agent'), async function(req, res) {
+    const id = cleanId(req.params.id);
+    if (!id) return res.status(404).render('not-found');
+    const data = agentPlanFormData(req.body);
+    if (!validAgentPlan(data)) {
+        return renderAgentPlanForm(res, Object.assign(data, {
+            agent_plan_id: id, start_date_input: data.start_date, end_date_input: data.end_date
+        }), true, 'Check the required plan details and make sure every day, activity, flight, cost or link you started is complete and uses valid dates.', 400);
+    }
+    try {
+        const agentId = await currentProfileId('agent', req.session.uid);
+        const result = await db.query(`UPDATE agent_plans SET title = ?, destination = ?, origin = ?,
+            start_date = ?, end_date = ?, party_size = ?, currency = ?, overview = ?, itinerary = ?,
+            flight_details = ?, cost_breakdown = ?, video_links = ?
+            WHERE agent_plan_id = ? AND agent_id = ?`,
+        [data.title, data.destination, data.origin, data.start_date, data.end_date, data.party_size,
+            data.currency, data.overview, data.itinerary, data.flight_details, data.cost_breakdown,
+            data.video_links, id, agentId || 0]);
+        if (!result.affectedRows) return res.status(404).render('not-found');
+        await saveAgentPlanDetails(id, agentId, data);
+        res.redirect(`/agent/plans/${id}`);
+    } catch (error) {
+        console.error('Agent plan update failed:', error.message);
+        return renderAgentPlanForm(res, Object.assign(data, {
+            agent_plan_id: id, start_date_input: data.start_date, end_date_input: data.end_date
+        }), true, 'Unable to save this plan. Please try again.', 503);
+    }
+});
+
+app.post('/agent/plans/:id/delete', requireRole('agent'), async function(req, res) {
+    const id = cleanId(req.params.id);
+    if (!id) return res.status(404).render('not-found');
+    const agentId = await currentProfileId('agent', req.session.uid);
+    const result = await db.query('DELETE FROM agent_plans WHERE agent_plan_id = ? AND agent_id = ?', [id, agentId || 0]);
+    if (!result.affectedRows) return res.status(404).render('not-found');
+    res.redirect('/agent/plans');
+});
+
+// Create and maintain traveller-facing proposals separately from agent plans.
 app.get('/plans/new', requireRole('agent'), async function(req, res) {
     try {
         res.render('plan-form', {
@@ -1029,6 +1368,43 @@ app.post('/trips/:id/feedback', requireRole('traveller'), async function(req, re
     res.redirect(`/trips/${planId}?feedback=sent`);
 });
 
+// Signed-in travellers can ask about a shared offer; its assigned agent can respond in the thread.
+app.post('/trips/:id/comments', requireLogin, async function(req, res) {
+    const planId = cleanId(req.params.id);
+    const plan = planId && await tourPlanModel.findById(planId);
+    const message = cleanText(req.body.message, 1000);
+    if (!plan || !['Shared', 'Approved'].includes(plan.status)) return res.status(404).render('not-found');
+    if (!message) return res.status(400).send('Write a comment before posting.');
+
+    if (req.session.role === 'traveller') {
+        const travellerId = await currentProfileId('traveller', req.session.uid);
+        if (!travellerId) return res.status(403).send('Your traveller profile is not available.');
+    } else if (req.session.role === 'agent') {
+        if (!(await findPlanForAgent(planId, req))) return res.status(404).render('not-found');
+    } else {
+        return res.status(403).send('Only signed-in travellers and the assigned agent can comment.');
+    }
+
+    await offerCommentModel.create({
+        plan_id: planId,
+        user_id: req.session.uid,
+        message: message,
+        comment_status: 'New',
+        created_at: new Date()
+    });
+    res.redirect(`/trips/${planId}#comments`);
+});
+
+app.post('/comments/:id/status', requireRole('agent'), async function(req, res) {
+    const commentId = cleanId(req.params.id);
+    const comment = commentId && await offerCommentModel.findById(commentId);
+    if (!comment || !(await findPlanForAgent(comment.plan_id, req))) return res.status(404).render('not-found');
+    await offerCommentModel.update(commentId, {
+        comment_status: req.body.comment_status === 'Addressed' ? 'Addressed' : 'New'
+    });
+    res.redirect(`/trips/${comment.plan_id}#comments`);
+});
+
 app.post('/feedback/:id/delete', requireRole('traveller'), async function(req, res) {
     const id = cleanId(req.params.id);
     const item = id && await travellerFeedbackModel.findById(id);
@@ -1177,6 +1553,9 @@ app.get('/dashboard', function(req, res, next) {
     const feedbackCountSql = req.session.role === 'agent'
         ? "(SELECT COUNT(*) FROM traveller_feedback f WHERE f.plan_id = p.plan_id AND f.feedback_status = 'New')"
         : '0';
+    const commentCountSql = req.session.role === 'agent'
+        ? "(SELECT COUNT(*) FROM offer_comments c JOIN Users commenter ON commenter.user_id = c.user_id WHERE c.plan_id = p.plan_id AND c.comment_status = 'New' AND commenter.role = 'traveller')"
+        : '0';
     const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
     const plansSql = `
         SELECT
@@ -1197,7 +1576,8 @@ app.get('/dashboard', function(req, res, next) {
             a.display_name AS agent_name,
             (SELECT COUNT(*) FROM tour_days d WHERE d.plan_id = p.plan_id) AS day_count,
             (SELECT COUNT(*) FROM activities ac JOIN tour_days d ON d.day_id = ac.day_id WHERE d.plan_id = p.plan_id) AS activity_count,
-            ${feedbackCountSql} AS new_feedback_count
+            ${feedbackCountSql} AS new_feedback_count,
+            ${commentCountSql} AS new_comment_count
         FROM tour_plans p
         JOIN travellers t ON t.traveller_id = p.traveller_id
         JOIN travel_agents a ON a.agent_id = p.agent_id
@@ -1329,10 +1709,12 @@ app.get('/trips/:id', async function(req, res) {
                 DATE_FORMAT(p.end_date, '%d %B %Y') AS end_date_label,
                 DATE_FORMAT(p.updated_at, '%d %b %Y, %H:%i') AS updated_at_label,
                 t.display_name AS traveller_name, t.party_size,
-                a.display_name AS agent_name, a.speciality AS agent_speciality
+                a.display_name AS agent_name, a.speciality AS agent_speciality,
+                agent_user.email AS agent_email, agent_user.phone AS agent_phone
             FROM tour_plans p
             JOIN travellers t ON t.traveller_id = p.traveller_id
             JOIN travel_agents a ON a.agent_id = p.agent_id
+            LEFT JOIN Users agent_user ON agent_user.user_id = a.user_id
             WHERE p.plan_id = ?
             LIMIT 1`, [planId]);
 
@@ -1353,7 +1735,7 @@ app.get('/trips/:id', async function(req, res) {
             return res.status(404).render('not-found');
         }
 
-        const [itineraryRows, flights, costs, videos, feedback, revisions] = await Promise.all([
+        const [itineraryRows, flights, costs, videos, feedback, revisions, comments] = await Promise.all([
             db.query(`
                 SELECT d.day_id, d.day_number, d.travel_date,
                     DATE_FORMAT(d.travel_date, '%a, %d %b %Y') AS travel_date_label,
@@ -1381,7 +1763,13 @@ app.get('/trips/:id', async function(req, res) {
                 : Promise.resolve([]),
             db.query(`SELECT plan_version, change_summary,
                     DATE_FORMAT(created_at, '%d %b %Y, %H:%i') AS created_at_label
-                FROM plan_revisions WHERE plan_id = ? ORDER BY plan_version DESC`, [planId])
+                FROM plan_revisions WHERE plan_id = ? ORDER BY plan_version DESC`, [planId]),
+            db.query(`SELECT c.comment_id, c.user_id, c.message, c.comment_status,
+                    DATE_FORMAT(c.created_at, '%d %b %Y, %H:%i') AS created_at_label,
+                    u.username AS author_name, u.role AS author_role
+                FROM offer_comments c
+                JOIN Users u ON u.user_id = c.user_id
+                WHERE c.plan_id = ? ORDER BY c.created_at, c.comment_id`, [planId])
         ]);
 
         const daysByNumber = new Map();
@@ -1420,6 +1808,11 @@ app.get('/trips/:id', async function(req, res) {
             ? await planConfirmationModel.findAll({ plan_id: planId, plan_version: plan.version, status: 'Pending' })
             : [];
         const canManage = Boolean(agentId && Number(plan.agent_id) === agentId);
+        const canPostComment = Boolean(
+            ['Shared', 'Approved'].includes(plan.status)
+            && ((req.session.role === 'traveller' && travellerId)
+                || (req.session.role === 'agent' && canManage))
+        );
         const shareReadiness = canManage && plan.status === 'Draft'
             ? await getShareReadiness(planId)
             : null;
@@ -1443,7 +1836,10 @@ app.get('/trips/:id', async function(req, res) {
             }),
             feedback: feedback,
             revisions: revisions,
+            comments: comments,
             canManage: canManage,
+            canPostComment: canPostComment,
+            showAgentContact: Boolean(req.session.loggedIn && req.session.role === 'traveller'),
             canRespond: Boolean(isAssignedTraveller && ['Shared', 'Approved'].includes(plan.status)),
             canConfirm: Boolean(isAssignedTraveller && plan.status === 'Shared' && !pendingTravellerConfirmations.length),
             hasPendingTravellerConfirmation: pendingTravellerConfirmations.length > 0,
